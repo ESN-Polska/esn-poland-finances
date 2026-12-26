@@ -1,0 +1,344 @@
+<app-finances-drawer-shell
+  *ngIf="embeddedMode; else standardModalTpl"
+  [title]="(isNew ? 'FINANCES.CASH_DESK.MODAL_ADD_TITLE' : 'FINANCES.CASH_DESK.MODAL_EDIT_TITLE') | translate"
+  [badge]="!isNew && cashOperationNumber ? cashOperationNumber : ''"
+  [isDirty]="hasUnsavedChanges()"
+  [showPaneSwitch]="false"
+  [showNavigation]="!isNew"
+  [hasPrev]="hasPrevEntry"
+  [hasNext]="hasNextEntry"
+  [canEdit]="canEdit"
+  [isSaving]="saving"
+  [canSubmit]="canSaveForm"
+  [saveLabel]="(isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate"
+  (navigate)="navigateEntry.emit($event)"
+  (closeClicked)="dismiss()"
+  (saveClicked)="save()"
+>
+  <ion-button
+    *ngIf="!isNew && canExport"
+    drawer-footer-actions
+    fill="outline"
+    size="small"
+    color="medium"
+    (click)="exportVoucher('PDF')"
+  >
+    <ion-icon slot="start" name="document-text-outline"></ion-icon>
+    PDF
+  </ion-button>
+  <ion-button
+    *ngIf="!isNew && canExport"
+    drawer-footer-actions
+    fill="outline"
+    size="small"
+    color="medium"
+    (click)="exportVoucher('XLSX')"
+  >
+    <ion-icon slot="start" name="grid-outline"></ion-icon>
+    XLSX
+  </ion-button>
+
+  <ng-container *ngTemplateOutlet="cashEntryFormBodyTpl"></ng-container>
+</app-finances-drawer-shell>
+
+<ng-template #standardModalTpl>
+  <ion-header>
+    <ion-toolbar color="ideaToolbar">
+      <ion-title>
+        {{ (isNew ? 'FINANCES.CASH_DESK.MODAL_ADD_TITLE' : 'FINANCES.CASH_DESK.MODAL_EDIT_TITLE') | translate }}
+      </ion-title>
+      <ion-buttons slot="end">
+        <ion-button (click)="dismiss()">
+          <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+        </ion-button>
+      </ion-buttons>
+    </ion-toolbar>
+  </ion-header>
+
+  <ion-content class="cashEntryContent">
+    <ng-container *ngTemplateOutlet="cashEntryFormBodyTpl"></ng-container>
+  </ion-content>
+
+  <ion-footer>
+    <ion-toolbar>
+      <div class="modalFooter">
+        <div class="footerLeft">
+          <ng-container *ngIf="!isNew && canExport">
+            <ion-button fill="outline" size="small" color="medium" (click)="exportVoucher('PDF')">
+              <ion-icon slot="start" name="document-text-outline"></ion-icon>
+              PDF
+            </ion-button>
+            <ion-button fill="outline" size="small" color="medium" (click)="exportVoucher('XLSX')">
+              <ion-icon slot="start" name="grid-outline"></ion-icon>
+              XLSX
+            </ion-button>
+          </ng-container>
+        </div>
+
+        <div class="footerRight">
+          <ion-button fill="clear" color="medium" (click)="dismiss()">
+            {{ 'COMMON.CANCEL' | translate }}
+          </ion-button>
+          <ion-button
+            *ngIf="canEdit"
+            fill="solid"
+            color="primary"
+            [disabled]="!canSaveForm"
+            (click)="save()"
+          >
+            {{ (isNew ? 'COMMON.ADD' : 'COMMON.SAVE') | translate }}
+          </ion-button>
+        </div>
+      </div>
+    </ion-toolbar>
+  </ion-footer>
+</ng-template>
+
+<ng-template #cashEntryFormBodyTpl>
+  <div class="loadingBox" *ngIf="loading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+  </div>
+
+  <div class="formWrapper" *ngIf="!loading">
+    <!-- Direction Segmented Switch (KP vs KW) -->
+    <div class="directionSwitch">
+      <button
+        type="button"
+        class="dirBtn inflow"
+        [class.active]="direction === 'INFLOW'"
+        [disabled]="!canEdit"
+        (click)="onDirectionChange('INFLOW')"
+      >
+        <ion-icon name="arrow-down-circle-outline"></ion-icon>
+        <div class="dirText">
+          <strong>KP — {{ 'FINANCES.CASH_DESK.TYPE_KP' | translate }}</strong>
+          <span>{{ 'FINANCES.CASH_DESK.TYPE_KP_HINT' | translate }}</span>
+        </div>
+      </button>
+      <button
+        type="button"
+        class="dirBtn outflow"
+        [class.active]="direction === 'OUTFLOW'"
+        [disabled]="!canEdit"
+        (click)="onDirectionChange('OUTFLOW')"
+      >
+        <ion-icon name="arrow-up-circle-outline"></ion-icon>
+        <div class="dirText">
+          <strong>KW — {{ 'FINANCES.CASH_DESK.TYPE_KW' | translate }}</strong>
+          <span>{{ 'FINANCES.CASH_DESK.TYPE_KW_HINT' | translate }}</span>
+        </div>
+      </button>
+    </div>
+
+    <!-- Balance Projection Banner -->
+    <div
+      class="balanceBanner"
+      [class.error]="!liveValidation.ok"
+      [class.warning]="liveValidation.ok && exceedsPettyCashLimit"
+    >
+      <div class="balMetrics">
+        <div class="balCell">
+          <span class="balLbl">{{ 'FINANCES.CASH_DESK.OPENING_BALANCE' | translate }}</span>
+          <strong>{{ openingCash | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="balCell">
+          <span class="balLbl">{{ 'FINANCES.CASH_DESK.BEFORE_THIS_OP' | translate }}</span>
+          <strong>{{ currentBalanceWithoutEdited | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="balCell">
+          <span class="balLbl">{{ 'FINANCES.CASH_DESK.PROJECTED_ENDING_BALANCE' | translate }}</span>
+          <strong [class.dangerText]="!liveValidation.ok">
+            {{ liveValidation.endingBalance | financeNumber:{ currency: 'PLN' } }}
+          </strong>
+        </div>
+      </div>
+
+      <div class="balAlert error" *ngIf="!liveValidation.ok">
+        <ion-icon name="alert-circle-outline"></ion-icon>
+        <span>{{ liveValidationErrorText }}</span>
+      </div>
+      <div class="balAlert warn" *ngIf="liveValidation.ok && exceedsPettyCashLimit">
+        <ion-icon name="warning-outline"></ion-icon>
+        <span>
+          {{ 'FINANCES.CASH_DESK.PETTY_LIMIT_WARNING' | translate:{ limit: (pettyCashLimitPln | financeNumber:{ currency: 'PLN' }) } }}
+        </span>
+      </div>
+    </div>
+
+    <!-- Row 1: Number, Date, Amount -->
+    <div class="gridThree">
+      <div class="fieldGroup">
+        <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.VOUCHER_NUMBER' | translate }} *</label>
+        <div class="inputWithAction">
+          <input
+            type="text"
+            class="stdInput monoInput"
+            [ngModel]="cashOperationNumber"
+            (ngModelChange)="onNumberInputChange($event)"
+            [disabled]="!canEdit"
+            [placeholder]="direction === 'INFLOW' ? 'KP 1/' + year : 'KW 1/' + year"
+          />
+          <button
+            *ngIf="canEdit"
+            type="button"
+            class="inlineActionBtn"
+            (click)="resuggestNumber()"
+            [title]="'FINANCES.CASH_DESK.RESUGGEST_NUMBER' | translate"
+          >
+            <ion-icon name="refresh-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+
+      <div class="fieldGroup">
+        <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.ISSUE_DATE' | translate }} *</label>
+        <input
+          type="date"
+          class="stdInput"
+          [(ngModel)]="operationDate"
+          [min]="year + '-01-01'"
+          [max]="year + '-12-31'"
+          [disabled]="!canEdit"
+        />
+      </div>
+
+      <div class="fieldGroup">
+        <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.AMOUNT_PLN' | translate }} *</label>
+        <input
+          type="number"
+          step="0.01"
+          min="0.01"
+          class="stdInput amountInput"
+          [(ngModel)]="amountPln"
+          [disabled]="!canEdit"
+          placeholder="0.00"
+        />
+      </div>
+    </div>
+
+    <!-- Row 2: Party + Reason -->
+    <div class="fieldGroup">
+      <label class="fieldLabel">
+        {{ (direction === 'INFLOW' ? 'FINANCES.CASH_DESK.PARTY_FROM' : 'FINANCES.CASH_DESK.PARTY_TO') | translate }} *
+      </label>
+      <input
+        type="text"
+        class="stdInput"
+        [(ngModel)]="partyName"
+        [disabled]="!canEdit"
+        [placeholder]="'FINANCES.CASH_DESK.PARTY_PH' | translate"
+      />
+    </div>
+
+    <div class="fieldGroup">
+      <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.TITLE_FOR' | translate }} *</label>
+      <input
+        type="text"
+        class="stdInput"
+        [(ngModel)]="transferTitle"
+        [disabled]="!canEdit"
+        [placeholder]="'FINANCES.CASH_DESK.TITLE_FOR_PH' | translate"
+      />
+    </div>
+
+    <!-- Row 3: Issuer & Approver -->
+    <div class="gridTwo">
+      <div class="fieldGroup">
+        <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.ISSUED_BY' | translate }}</label>
+        <input
+          type="text"
+          class="stdInput"
+          [(ngModel)]="issuedByName"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.CASH_DESK.ISSUED_BY_PH' | translate"
+        />
+      </div>
+
+      <div class="fieldGroup">
+        <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.APPROVED_BY_VOUCHER' | translate }}</label>
+        <input
+          type="text"
+          class="stdInput"
+          [(ngModel)]="approvedByName"
+          [disabled]="!canEdit"
+          [placeholder]="'FINANCES.CASH_DESK.APPROVED_BY_VOUCHER_PH' | translate"
+        />
+        <span class="fieldHint" *ngIf="!approvedByName.trim()">
+          {{ 'FINANCES.CASH_DESK.APPROVED_BY_VOUCHER_HINT' | translate }}
+        </span>
+      </div>
+    </div>
+
+    <!-- Linked settlements preview (when linked to document/advance/bank etc.) -->
+    <div class="linkedSummaryBox" *ngIf="settlements.length > 0">
+      <div class="linkedHeader">
+        <span>{{ 'COMMON.LINKED' | translate }} ({{ settlements.length }})</span>
+        <button
+          *ngIf="!isNew"
+          type="button"
+          class="openWorkbenchLink"
+          (click)="openFullLinksWorkbench()"
+        >
+          {{ 'FINANCES.CASH_DESK.OPEN_LINKS_WORKBENCH' | translate }}
+        </button>
+      </div>
+      <div class="linkedChips">
+        <div class="linkedChip" *ngFor="let s of settlements; let i = index">
+          <span class="chipType">{{ s.targetLabel || s.targetId }}</span>
+          <span class="chipAmt">{{ s.allocatedAmount | financeNumber:{ currency: 'PLN' } }}</span>
+          <button *ngIf="canEdit" type="button" class="chipRm" (click)="removeSettlement(i)">
+            <ion-icon name="close-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="fieldGroup">
+      <label class="fieldLabel">{{ 'COMMON.NOTES' | translate }}</label>
+      <textarea
+        rows="2"
+        class="stdInput"
+        [(ngModel)]="notes"
+        [disabled]="!canEdit"
+        [placeholder]="'COMMON.NOTES' | translate"
+      ></textarea>
+    </div>
+
+    <!-- S3 Attachments -->
+    <div class="attachmentsBox">
+      <div class="attHeader">
+        <span class="fieldLabel" style="margin: 0;">{{ 'FINANCES.CASH_DESK.ATTACHMENTS_LABEL' | translate }}</span>
+        <label class="uploadBtn" *ngIf="canEdit">
+          <input
+            type="file"
+            multiple
+            accept="application/pdf,image/*"
+            [disabled]="uploadingAttachment"
+            (change)="onAttachmentFileSelected($event)"
+          />
+          <ion-spinner *ngIf="uploadingAttachment" name="dots"></ion-spinner>
+          <ion-icon *ngIf="!uploadingAttachment" name="cloud-upload-outline"></ion-icon>
+          <span>{{ 'COMMON.UPLOAD' | translate }}</span>
+        </label>
+      </div>
+
+      <div class="attList" *ngIf="attachments.length > 0">
+        <div class="attRow" *ngFor="let att of attachments; let i = index">
+          <button type="button" class="attLinkBtn" (click)="openAttachment(att, $event)">
+            <ion-icon name="document-attach-outline"></ion-icon>
+            <span>{{ att.fileName || att.name || 'attachment' }}</span>
+          </button>
+          <button
+            *ngIf="canEdit"
+            type="button"
+            class="attRemoveBtn"
+            (click)="removeAttachment(i)"
+            [title]="'COMMON.DELETE' | translate"
+          >
+            <ion-icon name="trash-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</ng-template>

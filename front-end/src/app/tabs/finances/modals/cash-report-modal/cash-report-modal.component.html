@@ -1,0 +1,404 @@
+<ion-header>
+  <ion-toolbar color="ideaToolbar">
+    <ion-title>{{ 'FINANCES.CASH_DESK.REPORT_MODAL_TITLE' | translate:{ year } }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="cashReportContent">
+  <div class="loadingBox" *ngIf="loading">
+    <ion-spinner name="crescent" color="primary"></ion-spinner>
+  </div>
+
+  <div class="reportContainer" *ngIf="!loading">
+    <!-- Switcher between Cash Report (RK) & Dec 31 Protocol -->
+    <div class="modeTabs">
+      <button
+        type="button"
+        class="modeTabBtn"
+        [class.active]="mode === 'REPORT'"
+        (click)="mode = 'REPORT'"
+      >
+        <ion-icon name="document-text-outline"></ion-icon>
+        <span>{{ 'FINANCES.CASH_DESK.MODE_RK' | translate }}</span>
+      </button>
+      <button
+        type="button"
+        class="modeTabBtn"
+        [class.active]="mode === 'PROTOCOL'"
+        (click)="mode = 'PROTOCOL'"
+      >
+        <ion-icon name="clipboard-outline"></ion-icon>
+        <span>{{ 'FINANCES.CASH_DESK.MODE_PROTOCOL' | translate }}</span>
+      </button>
+    </div>
+
+    <!-- ===================================== -->
+    <!-- MODE 1: CASH REPORT (RAPORT KASOWY)   -->
+    <!-- ===================================== -->
+    <ng-container *ngIf="mode === 'REPORT'">
+      <div class="quickPeriodsRow">
+        <button
+          type="button"
+          class="chipBtn"
+          [class.selected]="selectedQuickPeriod === 'FULL_YEAR'"
+          (click)="setFullYearPeriod()"
+        >
+          {{ 'FINANCES.CASH_DESK.PERIOD_FULL_YEAR' | translate:{ year } }}
+        </button>
+        <button
+          *ngFor="let m of [1,2,3,4,5,6,7,8,9,10,11,12]"
+          type="button"
+          class="chipBtn"
+          [class.selected]="selectedQuickPeriod === m"
+          [class.hasOps]="monthHasOps(m)"
+          [class.muted]="!monthHasOps(m) && activeMonthNumbers.length > 0"
+          (click)="setMonthPeriod(m)"
+        >
+          {{ m < 10 ? '0' + m : m }}/{{ year }}
+        </button>
+      </div>
+
+      <div class="gridThree">
+        <div class="fieldGroup">
+          <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.RK_NUMBER_LABEL' | translate }}</label>
+          <input type="text" class="stdInput monoInput" [(ngModel)]="rkNumber" />
+        </div>
+        <div class="fieldGroup">
+          <label class="fieldLabel">{{ 'COMMON.FROM' | translate }}</label>
+          <input type="date" class="stdInput" [(ngModel)]="dateFrom" (ngModelChange)="onManualDateRangeChange()" [min]="year + '-01-01'" [max]="year + '-12-31'" />
+        </div>
+        <div class="fieldGroup">
+          <label class="fieldLabel">{{ 'FINANCES.DATE_TO' | translate }}</label>
+          <input type="date" class="stdInput" [(ngModel)]="dateTo" (ngModelChange)="onManualDateRangeChange()" [min]="year + '-01-01'" [max]="year + '-12-31'" />
+        </div>
+      </div>
+
+      <div class="gridTwo">
+        <div class="fieldGroup">
+          <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.PREPARED_BY' | translate }}</label>
+          <input type="text" class="stdInput" [(ngModel)]="preparedByName" [placeholder]="'FINANCES.CASH_DESK.OPTIONAL_BLANK_FOR_SIGN' | translate" />
+        </div>
+        <div class="fieldGroup">
+          <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.APPROVED_BY' | translate }}</label>
+          <input type="text" class="stdInput" [(ngModel)]="approvedByName" [placeholder]="'FINANCES.CASH_DESK.OPTIONAL_BLANK_FOR_SIGN' | translate" />
+        </div>
+      </div>
+
+      <div class="summaryStrip">
+        <div class="sumCell">
+          <span class="sumLbl">{{ 'FINANCES.CASH_DESK.CARRYOVER_FROM_PREV' | translate }}</span>
+          <strong>{{ rkPreview.carryoverBalance | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="sumCell">
+          <span class="sumLbl">{{ 'FINANCES.CASH_DESK.PERIOD_INFLOWS' | translate }}</span>
+          <strong class="pos">{{ rkPreview.totalInflows | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="sumCell">
+          <span class="sumLbl">{{ 'FINANCES.CASH_DESK.PERIOD_OUTFLOWS' | translate }}</span>
+          <strong class="neg">{{ rkPreview.totalOutflows | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="sumCell">
+          <span class="sumLbl">{{ 'FINANCES.CASH_DESK.ENDING_BALANCE' | translate }}</span>
+          <strong>{{ rkPreview.endingBalance | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+      </div>
+
+      <div class="infoBanner warning" *ngIf="rkPreview.rows.length === 0">
+        <ion-icon name="information-circle-outline"></ion-icon>
+        <span>{{ 'FINANCES.CASH_DESK.RK_NO_OPS_INFO' | translate }}</span>
+      </div>
+
+      <div class="rkPreviewCard" *ngIf="rkPreview.rows.length > 0">
+        <div class="rkPreviewHeader">
+          <span class="rkPreviewTitle">{{ 'FINANCES.CASH_DESK.RK_PREVIEW_TITLE' | translate:{ count: rkPreview.rows.length } }}</span>
+          <span class="rkPreviewPeriod">{{ dateFrom | appDate }} – {{ dateTo | appDate }}</span>
+        </div>
+
+        <div class="rkTableWrap">
+          <table class="rkPreviewTable">
+            <thead>
+              <tr>
+                <th class="colCenter">{{ 'COMMON.NO_LP' | translate }}</th>
+                <th>{{ 'FINANCES.CASH_DESK.RK_COL_DOC_DATE' | translate }}</th>
+                <th>{{ 'FINANCES.CASH_DESK.RK_COL_DOC_NUMBER' | translate }}</th>
+                <th>{{ 'COMMON.DESCRIPTION' | translate }}</th>
+                <th>{{ 'FINANCES.CASH_DESK.RK_COL_COST_CATEGORY' | translate }}</th>
+                <th class="colRight">{{ 'FINANCES.CASH_DESK.RK_COL_INFLOW' | translate }}</th>
+                <th class="colRight">{{ 'FINANCES.CASH_DESK.RK_COL_OUTFLOW' | translate }}</th>
+                <th class="colRight">{{ 'FINANCES.CASH_DESK.RK_COL_BALANCE' | translate }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="carryoverRow">
+                <td></td>
+                <td></td>
+                <td></td>
+                <td>{{ 'FINANCES.CASH_DESK.RK_BROUGHT_FORWARD' | translate }}</td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td class="num balCell">{{ rkPreview.carryoverBalance | financeNumber:{ currency: 'PLN' } }}</td>
+              </tr>
+
+              <tr *ngFor="let row of rkPreview.rows" class="dataRow">
+                <td class="colCenter mutedNum">{{ row.lp }}</td>
+                <td class="noWrap">{{ row.date | appDate }}</td>
+                <td class="noWrap">
+                  <span class="docNumBadge" [class.kp]="row.inflow > 0" [class.kw]="row.outflow > 0">
+                    {{ row.docNumber }}
+                  </span>
+                </td>
+                <td class="descCell">{{ row.description }}</td>
+                <td class="catCell">{{ row.costKind || '—' }}</td>
+                <td class="num pos">{{ row.inflow > 0 ? (row.inflow | financeNumber:{ currency: 'PLN' }) : '—' }}</td>
+                <td class="num neg">{{ row.outflow > 0 ? (row.outflow | financeNumber:{ currency: 'PLN' }) : '—' }}</td>
+                <td class="num balCell">{{ row.balanceAfter | financeNumber:{ currency: 'PLN' } }}</td>
+              </tr>
+
+              <tr class="summaryTopRow">
+                <td colspan="4"></td>
+                <td class="colRight sumLabel">{{ 'FINANCES.CASH_DESK.RK_TOTAL_TURNOVER' | translate }}</td>
+                <td class="num pos">{{ rkPreview.totalInflows | financeNumber:{ currency: 'PLN' } }}</td>
+                <td class="num neg">{{ rkPreview.totalOutflows | financeNumber:{ currency: 'PLN' } }}</td>
+                <td></td>
+              </tr>
+              <tr class="summarySubRow">
+                <td colspan="4"></td>
+                <td class="colRight sumLabel">{{ 'FINANCES.CASH_DESK.RK_PREV_BALANCE' | translate }}</td>
+                <td class="num">{{ rkPreview.carryoverBalance | financeNumber:{ currency: 'PLN' } }}</td>
+                <td></td>
+                <td></td>
+              </tr>
+              <tr class="summarySubRow">
+                <td colspan="4"></td>
+                <td class="colRight sumLabel">{{ 'FINANCES.CASH_DESK.RK_CURR_BALANCE' | translate }}</td>
+                <td></td>
+                <td class="num">{{ rkPreview.endingBalance | financeNumber:{ currency: 'PLN' } }}</td>
+                <td></td>
+              </tr>
+              <tr class="summaryGrandRow">
+                <td colspan="4"></td>
+                <td class="colRight">{{ 'FINANCES.CASH_DESK.RK_GRAND_TOTAL' | translate }}</td>
+                <td class="num">{{ rkPreview.razemLeft | financeNumber:{ currency: 'PLN' } }}</td>
+                <td class="num">{{ rkPreview.razemRight | financeNumber:{ currency: 'PLN' } }}</td>
+                <td></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="rkMobileList">
+          <div class="rkMobCarryover">
+            <span>{{ 'FINANCES.CASH_DESK.RK_BROUGHT_FORWARD' | translate }}</span>
+            <strong>{{ rkPreview.carryoverBalance | financeNumber:{ currency: 'PLN' } }}</strong>
+          </div>
+
+          <div class="rkMobRow" *ngFor="let row of rkPreview.rows">
+            <div class="rkMobTop">
+              <div class="rkMobBadges">
+                <span class="rkMobLp">#{{ row.lp }}</span>
+                <span class="docNumBadge" [class.kp]="row.inflow > 0" [class.kw]="row.outflow > 0">
+                  {{ row.docNumber }}
+                </span>
+                <span class="rkMobDate">{{ row.date | appDate }}</span>
+              </div>
+              <strong
+                class="rkMobAmt"
+                [class.pos]="row.inflow > 0"
+                [class.neg]="row.outflow > 0"
+              >
+                {{ (row.inflow > 0 ? row.inflow : -row.outflow) | financeNumber:{ currency: 'PLN', forceSign: true } }}
+              </strong>
+            </div>
+
+            <div class="rkMobDesc">{{ row.description }}</div>
+
+            <div class="rkMobMeta">
+              <span class="rkMobCat">{{ row.costKind || '—' }}</span>
+              <span class="rkMobBal">
+                {{ 'FINANCES.CASH_DESK.RK_COL_BALANCE' | translate }}:
+                <strong>{{ row.balanceAfter | financeNumber:{ currency: 'PLN' } }}</strong>
+              </span>
+            </div>
+          </div>
+
+          <div class="rkMobSummary">
+            <div class="rkMobSumLine">
+              <span>{{ 'FINANCES.CASH_DESK.RK_TOTAL_TURNOVER' | translate }}</span>
+              <div class="rkMobTurnoverVals">
+                <span class="pos">{{ rkPreview.totalInflows | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
+                <span class="neg">{{ (-rkPreview.totalOutflows) | financeNumber:{ currency: 'PLN', forceSign: true } }}</span>
+              </div>
+            </div>
+            <div class="rkMobSumLine">
+              <span>{{ 'FINANCES.CASH_DESK.RK_PREV_BALANCE' | translate }}</span>
+              <span>{{ rkPreview.carryoverBalance | financeNumber:{ currency: 'PLN' } }}</span>
+            </div>
+            <div class="rkMobSumLine">
+              <span>{{ 'FINANCES.CASH_DESK.RK_CURR_BALANCE' | translate }}</span>
+              <span>{{ rkPreview.endingBalance | financeNumber:{ currency: 'PLN' } }}</span>
+            </div>
+            <div class="rkMobSumLine grand">
+              <span>{{ 'FINANCES.CASH_DESK.RK_GRAND_TOTAL' | translate }}</span>
+              <span>{{ rkPreview.razemLeft | financeNumber:{ currency: 'PLN' } }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </ng-container>
+
+    <!-- ===================================== -->
+    <!-- MODE 2: ANNUAL CASH COUNT PROTOCOL    -->
+    <!-- ===================================== -->
+    <ng-container *ngIf="mode === 'PROTOCOL'">
+      <div class="gridTwo">
+        <div class="fieldGroup">
+          <label class="fieldLabel">{{ 'FINANCES.CASH_DESK.PROTOCOL_DATE_LABEL' | translate }}</label>
+          <input type="date" class="stdInput" [(ngModel)]="countDate" [min]="year + '-01-01'" [max]="year + '-12-31'" />
+        </div>
+        <div class="denomActionsCol">
+          <ion-button fill="outline" size="small" color="primary" (click)="resetDenominationsToEndingBalance()">
+            <ion-icon slot="start" name="calculator-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.FILL_FROM_BOOK_BALANCE' | translate }}
+          </ion-button>
+          <ion-button fill="outline" size="small" color="medium" (click)="clearDenominations()">
+            <ion-icon slot="start" name="refresh-outline"></ion-icon>
+            {{ 'COMMON.CLEAR' | translate }}
+          </ion-button>
+        </div>
+      </div>
+
+      <div class="summaryStrip">
+        <div class="sumCell">
+          <span class="sumLbl">{{ 'FINANCES.CASH_DESK.BOOK_BALANCE_3112' | translate }}</span>
+          <strong>{{ bookBalanceAtCountDate | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="sumCell">
+          <span class="sumLbl">{{ 'FINANCES.CASH_DESK.PHYSICAL_COUNT_TOTAL' | translate }}</span>
+          <strong>{{ protocolPhysicalTotalPln | financeNumber:{ currency: 'PLN' } }}</strong>
+        </div>
+        <div class="sumCell">
+          <span class="sumLbl">{{ 'FINANCES.CASH_DESK.VARIANCE_LABEL' | translate }}</span>
+          <strong [class.pos]="protocolVariancePln === 0" [class.neg]="protocolVariancePln !== 0">
+            {{ protocolVariancePln | financeNumber:{ currency: 'PLN', forceSign: true } }}
+          </strong>
+        </div>
+      </div>
+
+      <div class="infoBanner" *ngIf="bookBalanceAtCountDate === 0 && yearCashTxs.length === 0">
+        <ion-icon name="information-circle-outline"></ion-icon>
+        <span>{{ 'FINANCES.CASH_DESK.ZERO_BALANCE_PROTOCOL_INFO' | translate }}</span>
+      </div>
+
+      <!-- Denominations grid -->
+      <div class="denomGrid">
+        <div class="denomItem" *ngFor="let item of counts; trackBy: trackByIdx">
+          <span class="denomLabel">{{ item.nominal | number:'1.2-2' }} PLN</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            class="stdInput qtyInput"
+            [(ngModel)]="item.quantity"
+          />
+          <span class="denomVal">{{ (item.nominal * (item.quantity || 0)) | financeNumber:{ currency: 'PLN' } }}</span>
+        </div>
+      </div>
+
+      <!-- Commission Members (Podpisy Komisji below table, blank space for Podpis Zaufany) -->
+      <div class="commissionBox">
+        <div class="commHeader">
+          <span class="fieldLabel" style="margin: 0;">{{ 'FINANCES.CASH_DESK.COMMISSION_MEMBERS_LABEL' | translate }}</span>
+          <button type="button" class="addCommBtn" (click)="addCommissionMember()">
+            <ion-icon name="add-circle-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.ADD_COMMISSION_MEMBER' | translate }}
+          </button>
+        </div>
+        <div class="commRows">
+          <div class="commRow" *ngFor="let member of commissionMembers; let i = index; trackBy: trackByIdx">
+            <span class="commIdx">{{ i + 1 }}.</span>
+            <input
+              type="text"
+              class="stdInput"
+              [(ngModel)]="commissionMembers[i]"
+              [placeholder]="'FINANCES.CASH_DESK.COMMISSION_MEMBER_PH' | translate"
+            />
+            <button
+              *ngIf="commissionMembers.length > 1"
+              type="button"
+              class="commRmBtn"
+              (click)="removeCommissionMember(i)"
+            >
+              <ion-icon name="close-circle-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+      </div>
+    </ng-container>
+  </div>
+</ion-content>
+
+<ion-footer *ngIf="!loading">
+  <ion-toolbar>
+    <div class="modalFooterActions">
+      <ion-button
+        fill="clear"
+        color="medium"
+        class="footerCloseBtn"
+        [disabled]="exporting"
+        (click)="dismiss()"
+      >
+        {{ 'COMMON.CLOSE' | translate }}
+      </ion-button>
+
+      <div class="footerExportBtns" *ngIf="canExport">
+        <ng-container *ngIf="mode === 'REPORT'">
+          <ion-button
+            fill="solid"
+            color="primary"
+            [disabled]="rkPreview.rows.length === 0 || exporting"
+            (click)="exportCashReport('PDF')"
+          >
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.EXPORT_RK_PDF' | translate }}
+          </ion-button>
+          <ion-button
+            fill="outline"
+            color="primary"
+            [disabled]="rkPreview.rows.length === 0 || exporting"
+            (click)="exportCashReport('XLSX')"
+          >
+            <ion-icon slot="start" name="grid-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.EXPORT_RK_XLSX' | translate }}
+          </ion-button>
+        </ng-container>
+
+        <ng-container *ngIf="mode === 'PROTOCOL'">
+          <ion-button
+            fill="solid"
+            color="primary"
+            [disabled]="exporting"
+            (click)="exportProtocol('PDF')"
+          >
+            <ion-icon slot="start" name="document-text-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.EXPORT_PROTOCOL_PDF' | translate }}
+          </ion-button>
+          <ion-button
+            fill="outline"
+            color="primary"
+            [disabled]="exporting"
+            (click)="exportProtocol('XLSX')"
+          >
+            <ion-icon slot="start" name="grid-outline"></ion-icon>
+            {{ 'FINANCES.CASH_DESK.EXPORT_PROTOCOL_XLSX' | translate }}
+          </ion-button>
+        </ng-container>
+      </div>
+    </div>
+  </ion-toolbar>
+</ion-footer>

@@ -40,6 +40,8 @@ import { CompensationModalComponent } from './modals/compensation-modal/compensa
 import { BudgetLinkedItemsModalComponent } from './modals/budget-linked-items-modal/budget-linked-items-modal.component';
 import { BudgetLineDetailsModalComponent } from './modals/budget-line-details-modal/budget-line-details-modal.component';
 import { PriorYearOpenItemsModalComponent } from './modals/prior-year-open-items-modal/prior-year-open-items-modal.component';
+import { CashEntryModalComponent } from './modals/cash-entry-modal/cash-entry-modal.component';
+import { CashReportModalComponent } from './modals/cash-report-modal/cash-report-modal.component';
 
 // Subtabs
 import { SummarySubtabComponent } from './subtabs/summary/summary-subtab.component';
@@ -105,6 +107,8 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     BudgetLinkedItemsModalComponent,
     BudgetLineDetailsModalComponent,
     PriorYearOpenItemsModalComponent,
+    CashEntryModalComponent,
+    CashReportModalComponent,
     SummarySubtabComponent,
     BudgetSubtabComponent,
     CodeLinksSubtabComponent,
