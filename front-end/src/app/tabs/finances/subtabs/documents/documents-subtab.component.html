@@ -140,7 +140,7 @@
 
         <div class="toolbarActions">
           <ion-button
-            *ngIf="stateService.canExport"
+            *ngIf="stateService.canExportSubtab('DOCUMENTS')"
             fill="outline"
             color="medium"
             class="exportBtn"
@@ -151,7 +151,7 @@
             CSV
           </ion-button>
           <ion-button
-            *ngIf="stateService.canExport"
+            *ngIf="stateService.canExportSubtab('DOCUMENTS')"
             fill="outline"
             color="medium"
             class="exportBtn"

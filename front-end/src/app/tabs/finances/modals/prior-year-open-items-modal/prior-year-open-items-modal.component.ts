@@ -89,6 +89,20 @@ export class PriorYearOpenItemsModalComponent implements OnInit {
     return this.stateService.canAccessSubtab('DEPOSITS');
   }
 
+  get canExportOpenItems(): boolean {
+    return (
+      ((this.canAccessAdvances && this.stateService.canExportSubtab('ADVANCES')) ||
+        (this.canAccessDocuments && this.stateService.canExportSubtab('DOCUMENTS')) ||
+        (this.canAccessGrants && this.stateService.canExportSubtab('GRANTS')) ||
+        (this.canAccessDeposits && this.stateService.canExportSubtab('DEPOSITS'))) &&
+      (!this.report ||
+        this.report.advances.length > 0 ||
+        this.report.invoices.length > 0 ||
+        this.report.grants.length > 0 ||
+        this.report.deposits.length > 0)
+    );
+  }
+
   isYearClosed(yr: number): boolean {
     return Boolean(this.app.configurations?.financesConfig?.closedYears?.[String(yr)]?.isClosed);
   }
@@ -398,14 +412,20 @@ export class PriorYearOpenItemsModalComponent implements OnInit {
     this.navService.jumpTo({ subtab: 'DEPOSITS', targetId: id, year: this.activeYear, openEditor: true });
   }
 
-  exportPdf(): void {
+  async exportPdf(): Promise<void> {
     if (!this.report) return;
+    const isEn = this.app.currentLanguage === 'en';
+    if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     exportPriorYearOpenItemsToPdf({
       report: this.report,
-      isEn: this.app.currentLanguage === 'en',
+      isEn,
       numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
       numberLocale: this.app.numberFormatLocale,
       logoUrl: this.app.getOrganisationLogo(),
+      appOrgName: this.app.configurations?.exportOrganisationName,
+      exportOrgNip: this.app.configurations?.exportOrganisationNip,
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       yearFilter: this.selectedSourceYear,
       includeClosedYears: this.includeClosedYears
     });

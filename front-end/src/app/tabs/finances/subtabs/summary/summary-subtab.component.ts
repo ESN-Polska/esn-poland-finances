@@ -88,14 +88,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('SUMMARY');
   }
 
   get isArchived(): boolean {
@@ -234,13 +227,21 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
 
   openUnsettledTransactions(): void {
     if (!this.canAccessTransactions) return;
-    this.navService.jumpToFilteredTransactions({ settlementFilter: 'UNSETTLED' }, this.stateService.activeYear);
+    const cashOnly = this.stateService.canAccessCashDesk && !this.stateService.canAccessBankTransactions;
+    this.navService.jumpToFilteredTransactions(
+      { settlementFilter: 'UNSETTLED', ...(cashOnly ? { accountFilter: 'CASH' } : {}) },
+      this.stateService.activeYear
+    );
   }
 
   openDiscrepancyTransactions(event?: Event): void {
     if (event) event.stopPropagation();
     if (!this.canAccessTransactions) return;
-    this.navService.jumpToFilteredTransactions({ settlementFilter: 'DISCREPANCY' }, this.stateService.activeYear);
+    const cashOnly = this.stateService.canAccessCashDesk && !this.stateService.canAccessBankTransactions;
+    this.navService.jumpToFilteredTransactions(
+      { settlementFilter: 'DISCREPANCY', ...(cashOnly ? { accountFilter: 'CASH' } : {}) },
+      this.stateService.activeYear
+    );
   }
 
   openUnsettledAdvances(): void {
@@ -255,7 +256,11 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
 
   openFlaggedTransactions(): void {
     if (!this.canAccessTransactions) return;
-    this.navService.jumpToFilteredTransactions({ flaggedOnly: true }, this.stateService.activeYear);
+    const cashOnly = this.stateService.canAccessCashDesk && !this.stateService.canAccessBankTransactions;
+    this.navService.jumpToFilteredTransactions(
+      { flaggedOnly: true, ...(cashOnly ? { accountFilter: 'CASH' } : {}) },
+      this.stateService.activeYear
+    );
   }
 
   async loadReconciliationData(year: number, options?: { silent?: boolean }): Promise<void> {
@@ -434,16 +439,20 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
     return this.reconciliationRecord?.months || [];
   }
 
-  exportSummary(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+  async exportSummary(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('SUMMARY')) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
     const rows = this.months;
     const numberLocale = this.app.numberFormatLocale;
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const opts = {
       title: `${this.translate.instant('FINANCES.SUMMARY.RECONCILIATION_TITLE')} (${year})`,
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `summary_reconciliation_${year}`,
       rows,
       csvSettings: this.app.configurations?.csvExportSettings,
@@ -666,7 +675,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   }
 
   async openCashflowXlsxExportModal(): Promise<void> {
-    if (!this.stateService.canExport) return;
+    if (!this.stateService.canExportSubtab('SUMMARY')) return;
     const modal = await this.modalCtrl.create({
       component: CashflowXlsxExportModalComponent,
       componentProps: {
@@ -678,7 +687,7 @@ export class SummarySubtabComponent implements OnInit, OnDestroy {
   }
 
   async openDocumentsZipExportModal(): Promise<void> {
-    if (!this.stateService.canExport) return;
+    if (!this.stateService.canExportSubtab('SUMMARY')) return;
     const modal = await this.modalCtrl.create({
       component: DocumentsZipExportModalComponent,
       componentProps: {

@@ -750,6 +750,8 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
 
   public async exportSummaryPdf(): Promise<void> {
     if (this.isNew || !this.grant || this.exportingPdf) return;
+    const isEn = this.app.currentLanguage === 'en';
+    if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     this.exportingPdf = true;
     try {
       const ctx = await loadGrantPdfContext(this.financesService, this.grant);
@@ -758,10 +760,14 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
         documents: ctx.documents,
         delegations: ctx.delegations,
         transactions: ctx.transactions,
-        isEn: this.app.currentLanguage === 'en',
+        isEn,
         numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
         numberLocale: this.app.numberFormatLocale,
-        logoUrl: this.app.getOrganisationLogo()
+        logoUrl: this.app.getOrganisationLogo(),
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode()
       });
       if (!ok) {
         await this.showWarning('FINANCES.GRANTS.EXPORT_SINGLE_PDF_ERROR');
@@ -776,6 +782,8 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
 
   public async exportPackageZip(): Promise<void> {
     if (this.isNew || !this.grant || this.exportingZip) return;
+    const isEn = this.app.currentLanguage === 'en';
+    if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     this.exportingZip = true;
     const loader = await this.loadingCtrl.create({
       message: this.translate.instant('FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_LOADING')
@@ -786,10 +794,14 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
         financesService: this.financesService,
         mediaService: this.mediaService,
         grant: this.grant,
-        isEn: this.app.currentLanguage === 'en',
+        isEn,
         numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
         numberLocale: this.app.numberFormatLocale,
-        logoUrl: this.app.getOrganisationLogo()
+        logoUrl: this.app.getOrganisationLogo(),
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode()
       });
       const key =
         res.failedCount > 0

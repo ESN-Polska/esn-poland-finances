@@ -454,6 +454,8 @@ export class RequestsPage implements OnInit, OnDestroy {
   public async downloadAdvancePdf(adv: AdvanceRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!adv?.isSettled || !adv.id || this.exportingAdvancePdfId) return;
+    const isEn = this.appService.currentLanguage === 'en';
+    if (!(await this.appService.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     this.exportingAdvancePdfId = adv.id;
     try {
       const fullAdvance = await this.financesService.getMyAdvanceById(adv.id);
@@ -462,10 +464,14 @@ export class RequestsPage implements OnInit, OnDestroy {
       const ok = exportAdvanceSummaryToPdf({
         advance: fullAdvance,
         documentEurRates,
-        isEn: this.appService.currentLanguage === 'en',
+        isEn,
         numberFormatMode: this.appService.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
         numberLocale: this.appService.numberFormatLocale,
-        logoUrl: this.appService.getOrganisationLogo()
+        logoUrl: this.appService.getOrganisationLogo(),
+        appOrgName: this.appService.configurations?.exportOrganisationName,
+        exportOrgNip: this.appService.configurations?.exportOrganisationNip,
+        footerOrgName: this.appService.configurations?.exportFooterOrganisationName,
+        footerMode: this.appService.getExportPdfFooterMode()
       });
       if (!ok) {
         const toast = await this.toastCtrl.create({

@@ -270,14 +270,7 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('GRANTS');
   }
 
   get isArchived(): boolean {
@@ -563,6 +556,8 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
   async exportGrantPdf(g: GrantRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!g?.id || this.exportingPdfId) return;
+    const isEn = this.app.currentLanguage === 'en';
+    if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     this.exportingPdfId = g.id;
     try {
       const ctx = await loadGrantPdfContext(this.financesService, g);
@@ -571,10 +566,14 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
         documents: ctx.documents,
         delegations: ctx.delegations,
         transactions: ctx.transactions,
-        isEn: this.app.currentLanguage === 'en',
+        isEn,
         numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
         numberLocale: this.app.numberFormatLocale,
-        logoUrl: this.app.getOrganisationLogo()
+        logoUrl: this.app.getOrganisationLogo(),
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode()
       });
       if (!ok) {
         const toast = await this.toastCtrl.create({
@@ -600,6 +599,8 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
   async exportGrantPackageZip(g: GrantRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!g?.id || this.exportingZipId) return;
+    const isEn = this.app.currentLanguage === 'en';
+    if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     this.exportingZipId = g.id;
     const loader = await this.loadingCtrl.create({
       message: this.translate.instant('FINANCES.GRANTS.EXPORT_PACKAGE_ZIP_LOADING')
@@ -610,10 +611,14 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
         financesService: this.financesService,
         mediaService: this.mediaService,
         grant: g,
-        isEn: this.app.currentLanguage === 'en',
+        isEn,
         numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
         numberLocale: this.app.numberFormatLocale,
-        logoUrl: this.app.getOrganisationLogo()
+        logoUrl: this.app.getOrganisationLogo(),
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode()
       });
       const key =
         res.failedCount > 0
@@ -642,10 +647,12 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  exportGrants(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+  async exportGrants(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('GRANTS')) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
     const rows = this.filteredGrants;
 
     const activeFilters: FinancesExportFilterChip[] = [];
@@ -665,7 +672,9 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.GRANTS')} (${year})`,
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `grants_${year}`,
       rows,
       activeFilters,

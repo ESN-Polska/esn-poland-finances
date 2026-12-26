@@ -333,14 +333,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('SECTIONS');
   }
 
   get isArchived(): boolean {
@@ -514,7 +507,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       user.isManager ||
       user.isAuditor ||
       user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
       user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
     );
@@ -882,10 +875,12 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     return calcSectionDelegationAmount(d, sectionCode);
   }
 
-  exportSections(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+  async exportSections(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('SECTIONS')) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
     const rows = this.filteredSections;
     const activeFilters: Array<{ label: string; value: string }> = [];
     if (this.searchQuery.trim()) {
@@ -902,7 +897,9 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.SECTIONS')} (${year})`,
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `sections_${year}`,
       rows,
       activeFilters,

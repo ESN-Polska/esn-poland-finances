@@ -214,14 +214,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('ADVANCES');
   }
 
   get isArchived(): boolean {
@@ -623,6 +616,8 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
   async exportAdvancePdf(adv: AdvanceRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!adv?.id || this.exportingPdfId) return;
+    const isEn = this.app.currentLanguage === 'en';
+    if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     this.exportingPdfId = adv.id;
     try {
       const ctx = await loadAdvancePdfContext(this.financesService, adv, this.transactions);
@@ -632,10 +627,14 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
         delegations: ctx.delegations,
         transactions: ctx.transactions,
         documentEurRates: ctx.documentEurRates,
-        isEn: this.app.currentLanguage === 'en',
+        isEn,
         numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
         numberLocale: this.app.numberFormatLocale,
-        logoUrl: this.app.getOrganisationLogo()
+        logoUrl: this.app.getOrganisationLogo(),
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode()
       });
       if (!ok) {
         const toast = await this.toastCtrl.create({
@@ -678,10 +677,12 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
-  exportAdvances(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+  async exportAdvances(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('ADVANCES')) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
     const rows = this.filteredAdvances;
     const activeFilters: FinancesExportFilterChip[] = [];
     if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
@@ -716,7 +717,9 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.ADVANCES')} (${year})`,
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `advances_${year}`,
       rows,
       activeFilters,

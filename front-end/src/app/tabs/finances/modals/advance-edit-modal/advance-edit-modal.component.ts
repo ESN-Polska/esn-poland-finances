@@ -725,6 +725,8 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
 
   public async exportSummaryPdf(): Promise<void> {
     if (this.isNew || !this.advance || this.exportingPdf) return;
+    const isEn = this.app.currentLanguage === 'en';
+    if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     this.exportingPdf = true;
     try {
       const ctx = await loadAdvancePdfContext(this.financesService, this.advance, this.transactions);
@@ -734,10 +736,14 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
         delegations: ctx.delegations,
         transactions: ctx.transactions,
         documentEurRates: ctx.documentEurRates,
-        isEn: this.app.currentLanguage === 'en',
+        isEn,
         numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
         numberLocale: this.app.numberFormatLocale,
-        logoUrl: this.app.getOrganisationLogo()
+        logoUrl: this.app.getOrganisationLogo(),
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode()
       });
       if (!ok) {
         await this.showWarning('FINANCES.ADVANCES.EXPORT_SINGLE_PDF_ERROR');

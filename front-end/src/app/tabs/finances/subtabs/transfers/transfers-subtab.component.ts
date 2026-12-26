@@ -219,14 +219,7 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('INTERNAL');
   }
 
   get isArchived(): boolean {
@@ -409,10 +402,12 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  exportTransfers(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+  async exportTransfers(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('INTERNAL')) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
     const rows = this.filteredTransfers;
     const activeFilters: FinancesExportFilterChip[] = [];
     if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
@@ -428,7 +423,9 @@ export class TransfersSubtabComponent implements OnInit, OnDestroy {
     const totalAmt = Math.round(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0) * 100) / 100;
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.INTERNAL')} (${year})`,
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `transfers_${year}`,
       rows,
       activeFilters,

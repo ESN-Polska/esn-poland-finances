@@ -96,11 +96,11 @@
         </div>
 
         <div class="toolbarActions">
-          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-button *ngIf="stateService.canExportSubtab('INTERNAL')" fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
             <ion-icon slot="start" name="download-outline"></ion-icon>
             CSV
           </ion-button>
-          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-button *ngIf="stateService.canExportSubtab('INTERNAL')" fill="outline" size="small" color="medium" (click)="exportTransfers('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
             <ion-icon slot="start" name="document-text-outline"></ion-icon>
             PDF
           </ion-button>

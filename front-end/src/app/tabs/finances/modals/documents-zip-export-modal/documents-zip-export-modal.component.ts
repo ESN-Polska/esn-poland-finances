@@ -58,6 +58,7 @@ export class DocumentsZipExportModalComponent implements OnInit {
     ADVANCES: true,
     DELEGATIONS: true,
     FISCAL_REPORTS: true,
+    CASH_DESK: true,
     COMPENSATIONS: true,
     BANK_STATEMENTS: true,
     GRANTS: true
@@ -87,7 +88,7 @@ export class DocumentsZipExportModalComponent implements OnInit {
     const canAdvances = this.stateService.canAccessSubtab('ADVANCES');
     const canDels = this.stateService.canAccessSubtab('DELEGATIONS');
     const canFiscal = this.stateService.canAccessSubtab('FISCAL');
-    const canSummary = this.stateService.canAccessSubtab('SUMMARY') || this.stateService.canExport;
+    const canSummary = this.stateService.canAccessSubtab('SUMMARY');
 
     const allOptions: DocumentsZipCategoryUiOption[] = [
       {
@@ -117,6 +118,13 @@ export class DocumentsZipExportModalComponent implements OnInit {
         labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_FISCAL',
         descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_FISCAL_DESC',
         available: canFiscal
+      },
+      {
+        id: 'CASH_DESK',
+        icon: 'cash-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_CASH_DESK',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_CASH_DESK_DESC',
+        available: this.stateService.canAccessCashDesk
       },
       {
         id: 'ADVANCES',
@@ -302,6 +310,14 @@ export class DocumentsZipExportModalComponent implements OnInit {
       return;
     }
 
+    const cats = new Set(this.activeCategories);
+    if (cats.has('ADVANCES') || cats.has('GRANTS') || cats.has('CASH_DESK')) {
+      const targetLang = this.exportLang === 'en' ? 'en' : 'pl';
+      if (!(await this.app.ensureDocumentExportConfigured(targetLang))) {
+        return;
+      }
+    }
+
     this.isExporting = true;
     this.progress = { phase: 'LOADING_METADATA', current: 0, total: 1 };
 
@@ -323,7 +339,10 @@ export class DocumentsZipExportModalComponent implements OnInit {
         numberLocale: this.app.numberFormatLocale,
         logoUrl: this.app.getOrganisationLogo(),
         budgetOrgName: this.app.configurations?.financesConfig?.budgetOrganisationName,
-        appOrgName: this.app.configurations?.appOrganisation,
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode(),
         onProgress: (p) => {
           this.progress = p;
         }

@@ -428,14 +428,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('DOCUMENTS');
   }
 
   get isArchived(): boolean {
@@ -1910,9 +1903,11 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async exportDocuments(format: 'CSV' | 'PDF'): Promise<void> {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+    if (!this.stateService.canExportSubtab('DOCUMENTS')) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
     const loading = await this.loadingCtrl.create({
       message: this.translate.instant('COMMON.EXPORTING')
     });
@@ -1968,7 +1963,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
 
       const opts = {
         title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DOCUMENTS')} (${year})`,
-        subtitle: this.app.getAppOrganisation(),
+        subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode(),
         filenameBase: `documents_${year}`,
         rows,
         activeFilters,

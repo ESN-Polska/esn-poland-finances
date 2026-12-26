@@ -240,7 +240,7 @@
             <ion-icon name="wallet-outline" slot="start"></ion-icon>
             {{ 'FINANCES.LINKS.SELECT_ALL_BUDGET_LINES' | translate }}
           </ion-button>
-          <ng-container *ngIf="stateService.canExport && selectedOptionKeys.length > 0 && filteredItems.length > 0">
+          <ng-container *ngIf="stateService.canExportSubtab('LINKS') && selectedOptionKeys.length > 0 && filteredItems.length > 0">
             <ion-button fill="outline" size="small" color="medium" (click)="exportRows('CSV')">
               <ion-icon name="download-outline" slot="start"></ion-icon>
               CSV

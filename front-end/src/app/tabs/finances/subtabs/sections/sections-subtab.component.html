@@ -242,7 +242,7 @@
         </div>
 
         <ion-button
-          *ngIf="stateService.canExport"
+          *ngIf="stateService.canExportSubtab('SECTIONS')"
           fill="outline"
           size="small"
           color="medium"
@@ -253,7 +253,7 @@
           CSV
         </ion-button>
         <ion-button
-          *ngIf="stateService.canExport"
+          *ngIf="stateService.canExportSubtab('SECTIONS')"
           fill="outline"
           size="small"
           color="medium"

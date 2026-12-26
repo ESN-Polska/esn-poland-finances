@@ -155,16 +155,22 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
 
   public async downloadSummaryPdf(): Promise<void> {
     if (!this.advance?.isSettled || this.isExportingPdf) return;
+    const isEn = this.app.currentLanguage === 'en';
+    if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
     this.isExportingPdf = true;
     try {
       const documentEurRates = await resolveMissingDocumentEurRates(this.advance);
       const ok = exportAdvanceSummaryToPdf({
         advance: this.advance,
         documentEurRates,
-        isEn: this.app.currentLanguage === 'en',
+        isEn,
         numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
         numberLocale: this.app.numberFormatLocale,
-        logoUrl: this.app.getOrganisationLogo()
+        logoUrl: this.app.getOrganisationLogo(),
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode()
       });
       if (!ok) {
         await this.showToast('FINANCES.ADVANCES.EXPORT_SINGLE_PDF_ERROR', 'warning');
