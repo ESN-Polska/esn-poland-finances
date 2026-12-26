@@ -2,7 +2,10 @@ import { Resource } from 'idea-toolbox';
 import { Currency } from './financial-request.model';
 import { matchesSearch, normalizeSearchText } from './search.util';
 import { matchesAmountRange } from './amount-filter.util';
+import { DocumentAttachmentItem } from './accounting-document.model';
 
+export type TransactionAccountType = 'BANK' | 'CASH';
+export type TransactionRecordSource = 'CSV_IMPORT' | 'MANUAL' | 'CASH_DESK';
 export type BankTransactionDirection = 'INFLOW' | 'OUTFLOW';
 export type TransactionReconciliationStatus = 'UNLINKED' | 'MATCHED' | 'DISCREPANCY' | 'DIRECT_CODED';
 export type TransactionSettlementTargetType =
@@ -59,6 +62,7 @@ export function getRemainingUnallocatedTransactionAmount(
 export class BankTransactionRecord extends Resource {
   id: string; // Deterministic hash
   year: number;
+  accountType: TransactionAccountType;
   accountIban: string;
   currency: Currency;
   exchangeRate?: number;
@@ -69,6 +73,16 @@ export class BankTransactionRecord extends Resource {
   transferTitle: string;
   partyName: string;
   partyAccount: string;
+
+  /** Cash desk sequential voucher number (e.g. 'KP 1/2026', 'KW 2/2026') when accountType === 'CASH' */
+  cashOperationNumber?: string;
+  /** Optional preparer display name stored on the voucher */
+  issuedByName?: string;
+  /** Optional approver display name stored on the voucher */
+  approvedByName?: string;
+  source?: TransactionRecordSource;
+  /** Supporting attachments stored in S3 (e.g. signed KW scan or fiscal proof) */
+  attachments?: DocumentAttachmentItem[];
 
   /** Signed amount: positive = Inflow, negative = Outflow */
   amount: number;
@@ -110,8 +124,17 @@ export class BankTransactionRecord extends Resource {
     super.load(x);
     this.id = this.clean(x.id, String);
     this.year = this.clean(x.year, Number, new Date().getFullYear());
-    this.accountIban = this.clean(x.accountIban, String, '').trim();
-    this.currency = (this.clean(x.currency, String, 'PLN') === 'EUR' ? 'EUR' : 'PLN') as Currency;
+    const rawAccountType = String(x.accountType || '').trim().toUpperCase();
+    const rawSource = String(x.source || '').trim().toUpperCase();
+    this.accountType = rawAccountType === 'CASH' || rawSource === 'CASH_DESK' ? 'CASH' : 'BANK';
+    this.accountIban = this.accountType === 'CASH' ? 'CASH_PLN' : this.clean(x.accountIban, String, '').trim();
+    this.currency = (
+      this.accountType === 'CASH'
+        ? 'PLN'
+        : this.clean(x.currency, String, 'PLN') === 'EUR'
+        ? 'EUR'
+        : 'PLN'
+    ) as Currency;
     if (this.currency === 'EUR') {
       const rate = this.clean(x.exchangeRate, Number, 0);
       const rateDate = this.clean(x.exchangeDate, String, '').substring(0, 10);
@@ -121,6 +144,34 @@ export class BankTransactionRecord extends Resource {
       this.exchangeRate = undefined;
       this.exchangeDate = undefined;
     }
+
+    if (rawSource === 'CSV_IMPORT' || rawSource === 'MANUAL' || rawSource === 'CASH_DESK') {
+      this.source = rawSource as TransactionRecordSource;
+    } else {
+      this.source = this.accountType === 'CASH' ? 'CASH_DESK' : undefined;
+    }
+    const rawOpNo = this.clean(x.cashOperationNumber, String, '').trim();
+    this.cashOperationNumber = rawOpNo || undefined;
+    const rawIssuedBy = this.clean(x.issuedByName, String, '').trim();
+    this.issuedByName = rawIssuedBy || undefined;
+    const rawApprovedBy = this.clean(x.approvedByName, String, '').trim();
+    this.approvedByName = rawApprovedBy || undefined;
+    this.attachments = Array.isArray(x.attachments)
+      ? x.attachments
+          .filter((att: any) => att && typeof att === 'object')
+          .map((att: any) => ({
+            fileId: this.clean(att.fileId, String, undefined),
+            fileName: this.clean(att.fileName || att.name, String, undefined),
+            name: this.clean(att.name || att.fileName, String, undefined),
+            fileSize: att.fileSize !== undefined ? this.clean(att.fileSize, Number, undefined) : undefined,
+            contentType: this.clean(att.contentType, String, undefined),
+            s3Key: this.clean(att.s3Key, String, undefined),
+            url: this.clean(att.url, String, undefined),
+            uploadedAt: this.clean(att.uploadedAt, String, undefined),
+            ocrS3Key: this.clean(att.ocrS3Key, String, undefined),
+            ocrUrl: this.clean(att.ocrUrl, String, undefined)
+          }))
+      : undefined;
 
     this.bookingDate = this.clean(x.bookingDate, String, '');
     this.operationDate = this.clean(x.operationDate, String, this.bookingDate);
@@ -377,7 +428,206 @@ export class BankTransactionRecord extends Resource {
   }
 }
 
+export function isCashTransaction(
+  tx: Partial<BankTransactionRecord> | undefined | null
+): boolean {
+  if (!tx) return false;
+  return tx.accountType === 'CASH' || tx.source === 'CASH_DESK';
+}
+
+export function getCashTransactionEffectiveDate(
+  tx: Partial<BankTransactionRecord> | undefined | null
+): string {
+  if (!tx) return '';
+  return String(tx.operationDate || tx.bookingDate || (tx as any).valueDate || '')
+    .trim()
+    .substring(0, 10);
+}
+
+export interface ParsedCashOperationNumber {
+  kind: 'KP' | 'KW';
+  seq: number;
+  year: number;
+  normalized: string;
+}
+
+export function parseCashOperationNumber(raw: unknown): ParsedCashOperationNumber | null {
+  const s = String(raw || '').trim().replace(/\s+/g, ' ');
+  const m = /^(KP|KW)\s*(\d+)\s*\/\s*(\d{4})$/i.exec(s);
+  if (!m) return null;
+  const kind = m[1].toUpperCase() as 'KP' | 'KW';
+  const seq = Number(m[2]);
+  const year = Number(m[3]);
+  if (!Number.isInteger(seq) || seq <= 0 || !Number.isInteger(year) || year < 2000) return null;
+  return {
+    kind,
+    seq,
+    year,
+    normalized: `${kind} ${seq}/${year}`
+  };
+}
+
+export function compareCashTransactionsChronologically(
+  a: Partial<BankTransactionRecord>,
+  b: Partial<BankTransactionRecord>
+): number {
+  const dateA = getCashTransactionEffectiveDate(a);
+  const dateB = getCashTransactionEffectiveDate(b);
+  if (dateA !== dateB) return dateA.localeCompare(dateB);
+
+  const dirA = a.direction || (Number(a.amount) >= 0 ? 'INFLOW' : 'OUTFLOW');
+  const dirB = b.direction || (Number(b.amount) >= 0 ? 'INFLOW' : 'OUTFLOW');
+  if (dirA !== dirB) return dirA === 'INFLOW' ? -1 : 1;
+
+  const parsedA = parseCashOperationNumber(a.cashOperationNumber);
+  const parsedB = parseCashOperationNumber(b.cashOperationNumber);
+  const seqA = parsedA?.seq ?? Number.MAX_SAFE_INTEGER;
+  const seqB = parsedB?.seq ?? Number.MAX_SAFE_INTEGER;
+  if (seqA !== seqB) return seqA - seqB;
+
+  const createdA = String(a.createdAt || '');
+  const createdB = String(b.createdAt || '');
+  if (createdA !== createdB) return createdA.localeCompare(createdB);
+
+  return String(a.id || '').localeCompare(String(b.id || ''));
+}
+
+export function suggestNextCashOperationNumber(
+  records: Partial<BankTransactionRecord>[],
+  year: number,
+  direction: BankTransactionDirection
+): string {
+  const targetKind: 'KP' | 'KW' = direction === 'INFLOW' ? 'KP' : 'KW';
+  let maxSeq = 0;
+  for (const r of records || []) {
+    if (!isCashTransaction(r) || Number(r.year) !== Number(year)) continue;
+    const parsed = parseCashOperationNumber(r.cashOperationNumber);
+    if (parsed && parsed.kind === targetKind && parsed.year === Number(year)) {
+      if (parsed.seq > maxSeq) maxSeq = parsed.seq;
+    }
+  }
+  return `${targetKind} ${maxSeq + 1}/${year}`;
+}
+
+export interface CashLedgerValidationResult {
+  ok: boolean;
+  code?: 'CASH_NEGATIVE_BALANCE' | 'CASH_NUMBER_DUPLICATE' | 'CASH_INVALID_OPERATION';
+  message?: string;
+  failingTransactionId?: string;
+  failingDate?: string;
+  failingBalance?: number;
+  balancesById: Record<string, number>;
+  endingBalance: number;
+}
+
+/**
+ * Validates cash desk ledger invariants: non-negative chronological balance (INFLOW before OUTFLOW
+ * on the same day), mandatory KP/KW direction-matched number and uniqueness per year.
+ */
+export function validateCashDeskLedgerInvariants(params: {
+  year: number;
+  openingCashBalancePln: number;
+  transactions: BankTransactionRecord[];
+  candidate?: BankTransactionRecord;
+  deleteId?: string;
+}): CashLedgerValidationResult {
+  const targetYear = Number(params.year);
+  const opening = Math.round((Number(params.openingCashBalancePln) || 0) * 100) / 100;
+  const yearCashList = (params.transactions || []).filter(
+    (t) => isCashTransaction(t) && Number(t.year) === targetYear && t.id !== params.deleteId
+  );
+
+  if (params.candidate) {
+    const c = params.candidate;
+    if (!isCashTransaction(c)) {
+      return {
+        ok: false,
+        code: 'CASH_INVALID_OPERATION',
+        message: 'Candidate record must have accountType = CASH.',
+        balancesById: {},
+        endingBalance: opening
+      };
+    }
+    const parsed = parseCashOperationNumber(c.cashOperationNumber);
+    const expectedKind: 'KP' | 'KW' = Number(c.amount) >= 0 ? 'KP' : 'KW';
+    if (!parsed || parsed.kind !== expectedKind) {
+      return {
+        ok: false,
+        code: 'CASH_INVALID_OPERATION',
+        message: `Cash operation number must match "${expectedKind} <n>/${targetYear}".`,
+        balancesById: {},
+        endingBalance: opening
+      };
+    }
+    c.cashOperationNumber = parsed.normalized;
+    const dup = yearCashList.find(
+      (existing) =>
+        existing.id !== c.id &&
+        String(existing.cashOperationNumber || '').trim().toUpperCase() === parsed.normalized.toUpperCase()
+    );
+    if (dup) {
+      return {
+        ok: false,
+        code: 'CASH_NUMBER_DUPLICATE',
+        message: `Cash operation number "${parsed.normalized}" already exists in ${targetYear}.`,
+        failingTransactionId: dup.id,
+        balancesById: {},
+        endingBalance: opening
+      };
+    }
+    const idx = yearCashList.findIndex((existing) => existing.id === c.id);
+    if (idx >= 0) {
+      yearCashList[idx] = c;
+    } else {
+      yearCashList.push(c);
+    }
+  }
+
+  const balancesById: Record<string, number> = {};
+  let running = opening;
+  if (running < -0.005) {
+    return {
+      ok: false,
+      code: 'CASH_NEGATIVE_BALANCE',
+      message: `Cash desk balance cannot be negative (${running.toFixed(2)} PLN).`,
+      failingDate: `${targetYear}-01-01`,
+      failingBalance: running,
+      balancesById,
+      endingBalance: running
+    };
+  }
+
+  const sorted = [...yearCashList].sort(compareCashTransactionsChronologically);
+  for (const tx of sorted) {
+    const abs = Math.abs(Number(tx.amount) || 0);
+    const signed = tx.direction === 'OUTFLOW' || Number(tx.amount) < 0 ? -abs : abs;
+    running = Math.round((running + signed) * 100) / 100;
+    if (tx.id) {
+      balancesById[tx.id] = running;
+    }
+    if (running < -0.005) {
+      return {
+        ok: false,
+        code: 'CASH_NEGATIVE_BALANCE',
+        message: `Cash desk balance cannot fall below 0.00 PLN (would reach ${running.toFixed(2)} PLN on ${getCashTransactionEffectiveDate(tx) || targetYear}).`,
+        failingTransactionId: tx.id,
+        failingDate: getCashTransactionEffectiveDate(tx),
+        failingBalance: running,
+        balancesById,
+        endingBalance: running
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    balancesById,
+    endingBalance: running
+  };
+}
+
 export interface TransactionFilterParams {
+  accountType?: 'ALL' | 'BANK' | 'CASH';
   currency?: string;
   direction?: string;
   settlement?: string;
@@ -396,6 +646,7 @@ export function filterBankTransactionRecords(
   records: BankTransactionRecord[],
   params: TransactionFilterParams
 ): BankTransactionRecord[] {
+  const accountTypeFilter = String(params.accountType || 'ALL').toUpperCase();
   const currencyFilter = String(params.currency || 'ALL').toUpperCase();
   const directionFilter = String(params.direction || 'ALL').toUpperCase();
   const settlementFilter = String(params.settlement || 'ALL').toUpperCase();
@@ -403,6 +654,11 @@ export function filterBankTransactionRecords(
   const dateTo = String(params.dateTo || '').trim().substring(0, 10);
 
   let list = records;
+  if (accountTypeFilter === 'CASH') {
+    list = list.filter((t) => isCashTransaction(t));
+  } else if (accountTypeFilter === 'BANK') {
+    list = list.filter((t) => !isCashTransaction(t));
+  }
   if (currencyFilter !== 'ALL') {
     list = list.filter((t) => t.currency === currencyFilter);
   }
@@ -449,6 +705,9 @@ export function filterBankTransactionRecords(
 
   return list.filter(
     (t) =>
+      matchesSearch(t.cashOperationNumber, normalizedSearch) ||
+      matchesSearch(t.issuedByName, normalizedSearch) ||
+      matchesSearch(t.approvedByName, normalizedSearch) ||
       matchesSearch(t.partyName, normalizedSearch) ||
       matchesSearch(t.counterparty, normalizedSearch) ||
       matchesSearch(t.transferTitle, normalizedSearch) ||
