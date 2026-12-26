@@ -77,7 +77,7 @@ import {
   computeClosingBalancesFromPrevYear
 } from '@app/tabs/finances/utils/opening-balances-closing.util';
 import { resolveMySectionPortalUrl } from '@app/utils/app-url.util';
-import { isValidPolishNip, normalizeNip } from '@models/nip.util';
+import { formatNip, isValidPolishNip, normalizeNip } from '@models/nip.util';
 import { User } from '@models/user.model';
 import {
   transliteratePolishToAscii,
@@ -156,7 +156,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     'REMARKS'
   ];
   exportHeaderLangTab: 'en' | 'pl' = 'en';
-  exportSubtab: 'REQUESTS' | 'BANK' = 'REQUESTS';
+  exportSubtab: 'DOCUMENTS' | 'REQUESTS' | 'BANK' = 'DOCUMENTS';
 
   selectedOpeningBalanceYear: number = new Date().getFullYear();
   openingBalanceBudgetMap: Record<number, AnnualBudget | null> = {};
@@ -335,7 +335,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       if (this.app.isImpersonating || !this.isOnConfigurationsRoute()) return;
       const targetSection = (params?.['section'] || '').toUpperCase() as ConfigurationPageSection;
       const targetSubtab = (params?.['subtab'] || '').toUpperCase();
-      if (targetSubtab === 'BANK' || targetSubtab === 'REQUESTS') {
+      if (targetSubtab === 'DOCUMENTS' || targetSubtab === 'BANK' || targetSubtab === 'REQUESTS') {
         this.exportSubtab = targetSubtab;
       }
       if (
@@ -575,7 +575,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       user.isManager ||
       user.isAuditor ||
       this.hasFinancesWriteAccess() ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
       user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
     );
   }
@@ -674,6 +674,44 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
               this.configurations.financesConfig.budgetOrganisationName = { en: 'ESN Poland', pl: 'ESN Polska' };
             }
             this.configurations.financesConfig.budgetOrganisationName[lang] = val;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeCashDeskPettyCashLimit(): Promise<void> {
+    if (!this.canModifyFinances() || !this.configurations?.financesConfig) return;
+    const rawCurrent = Number(this.configurations.financesConfig.cashDeskPettyCashLimitPln);
+    const currentLimit = Number.isFinite(rawCurrent) && rawCurrent >= 0 ? rawCurrent : 1000;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.FINANCES_CASH_DESK_PETTY_LIMIT'),
+      subHeader: this.translate.instant('CONFIGURATIONS.FINANCES_CASH_DESK_PETTY_LIMIT_I'),
+      inputs: [
+        {
+          name: 'limitPln',
+          type: 'number',
+          min: 0,
+          value: String(currentLimit),
+          placeholder: '1000'
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const parsed = Number(data.limitPln);
+            const val = Number.isFinite(parsed) && parsed >= 0 ? round2(parsed) : 1000;
+            const updated = new Configurations(this.configurations);
+            if (!updated.financesConfig) {
+              updated.financesConfig = { ...DEFAULT_FINANCES_CONFIGURATIONS };
+            }
+            updated.financesConfig.cashDeskPettyCashLimitPln = val;
+            this.configurations.financesConfig!.cashDeskPettyCashLimitPln = val;
             await this.updateConfigurations(updated);
             return true;
           }
@@ -2409,7 +2447,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async uploadOrganisationLogo(event: any): Promise<void> {
-    if (!this.canModifyOptions()) return;
+    if (!this.canModifyExports()) return;
     const file = event.target?.files?.[0];
     if (!file) return;
 
@@ -2427,7 +2465,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   async resetOrganisationLogo(): Promise<void> {
-    if (!this.canModifyOptions()) return;
+    if (!this.canModifyExports()) return;
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.RESET_ORGANISATION_LOGO'),
       message: this.translate.instant('CONFIGURATIONS.RESET_ORGANISATION_LOGO_I'),
@@ -2438,6 +2476,159 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           handler: async () => {
             const updated = new Configurations(this.configurations);
             updated.organisationLogoURL = '';
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  get formattedExportNip(): string {
+    const raw = this.configurations?.exportOrganisationNip;
+    return raw ? formatNip(raw) : '';
+  }
+
+  get isExportDocumentsMissingBannerVisible(): boolean {
+    const cfg = this.configurations;
+    if (!cfg) return false;
+    const checkPl = this.isLanguageAvailable('pl') && !cfg.getExportOrganisation('pl');
+    const checkEn = this.isLanguageAvailable('en') && !cfg.getExportOrganisation('en');
+    const checkNip = !cfg.exportOrganisationNip || !isValidPolishNip(cfg.exportOrganisationNip);
+    return checkPl || checkEn || checkNip;
+  }
+
+  async changeExportOrganisationName(lang: 'en' | 'pl' = 'en'): Promise<void> {
+    if (!this.canModifyExports() || !this.configurations) return;
+    const isPl = lang === 'pl';
+    const headerKey = isPl
+      ? 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_PL'
+      : 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_EN';
+    const subHeaderKey = isPl
+      ? 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_PL_I'
+      : 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_EN_I';
+    const currentVal = (this.configurations.exportOrganisationName as any)?.[lang] || '';
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant(headerKey),
+      subHeader: this.translate.instant(subHeaderKey),
+      inputs: [
+        {
+          name: 'exportOrgName',
+          type: 'text',
+          value: currentVal,
+          placeholder: isPl ? 'np. Związek stowarzyszeń ESN Polska' : 'e.g. ESN Poland Federation'
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const val = String(data.exportOrgName || '').trim();
+            const updated = new Configurations(this.configurations);
+            if (!updated.exportOrganisationName || typeof updated.exportOrganisationName !== 'object') {
+              updated.exportOrganisationName = { en: '', pl: '' };
+            }
+            updated.exportOrganisationName[lang] = val;
+            if (!this.configurations.exportOrganisationName || typeof this.configurations.exportOrganisationName !== 'object') {
+              this.configurations.exportOrganisationName = { en: '', pl: '' };
+            }
+            this.configurations.exportOrganisationName[lang] = val;
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async changeExportOrganisationNip(): Promise<void> {
+    if (!this.canModifyExports() || !this.configurations) return;
+    const currentNip = this.configurations.exportOrganisationNip || '';
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.EXPORTS_DOC_ORG_NIP'),
+      subHeader: this.translate.instant('CONFIGURATIONS.EXPORTS_DOC_ORG_NIP_I'),
+      inputs: [
+        {
+          name: 'exportNip',
+          type: 'text',
+          value: currentNip ? formatNip(currentNip) : '',
+          placeholder: '118-222-92-16'
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const raw = String(data.exportNip || '').trim();
+            const normalized = normalizeNip(raw);
+            if (raw && !isValidPolishNip(raw)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('FINANCES.SECTIONS.INVALID_NIP'),
+                duration: 2800,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            updated.exportOrganisationNip = raw ? normalized : '';
+            this.configurations.exportOrganisationNip = updated.exportOrganisationNip;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async toggleExportPdfFooterMode(alwaysOrganisationName: boolean): Promise<void> {
+    if (!this.canModifyExports() || !this.configurations) return;
+    const nextMode = alwaysOrganisationName ? 'ORGANISATION_NAME' : 'PAGE_NUMBERS';
+    if (this.configurations.exportPdfFooterMode === nextMode) return;
+    const updated = new Configurations(this.configurations);
+    updated.exportPdfFooterMode = nextMode;
+    this.configurations.exportPdfFooterMode = nextMode;
+    await this.updateConfigurations(updated);
+  }
+
+  async changeExportFooterOrganisationName(lang: 'en' | 'pl' = 'en'): Promise<void> {
+    if (!this.canModifyExports() || !this.configurations) return;
+    const isPl = lang === 'pl';
+    const headerKey = isPl
+      ? 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_NAME_PL'
+      : 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_NAME_EN';
+    const currentVal = (this.configurations.exportFooterOrganisationName as any)?.[lang] || '';
+
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant(headerKey),
+      subHeader: this.translate.instant('CONFIGURATIONS.EXPORTS_DOC_FOOTER_NAME_I'),
+      inputs: [
+        {
+          name: 'footerOrgName',
+          type: 'text',
+          value: currentVal,
+          placeholder: this.translate.instant('COMMON.NOT_SET_LEAVE_BLANK')
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async data => {
+            const val = String(data.footerOrgName || '').trim();
+            const updated = new Configurations(this.configurations);
+            if (!updated.exportFooterOrganisationName || typeof updated.exportFooterOrganisationName !== 'object') {
+              updated.exportFooterOrganisationName = { en: '', pl: '' };
+            }
+            updated.exportFooterOrganisationName[lang] = val;
+            if (!this.configurations.exportFooterOrganisationName || typeof this.configurations.exportFooterOrganisationName !== 'object') {
+              this.configurations.exportFooterOrganisationName = { en: '', pl: '' };
+            }
+            this.configurations.exportFooterOrganisationName[lang] = val;
             await this.updateConfigurations(updated);
           }
         }
@@ -2608,7 +2799,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     return round2(
       (Number(this.openingBalancesDraft.bankPln) || 0) +
       this.draftBankEurInPln +
-      (Number(this.openingBalancesDraft.termDepositsPln) || 0) -
+      (Number(this.openingBalancesDraft.termDepositsPln) || 0) +
+      (Number(this.openingBalancesDraft.cashDeskPln) || 0) -
       (Number(this.openingBalancesDraft.sectionReservesPln) || 0)
     );
   }
@@ -2618,7 +2810,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     return this.isOpeningBalancesDraftEditable && year > firstYear;
   }
 
-  isDraftFieldDiffFromPrevClosing(field: 'bankPln' | 'bankEur' | 'deposits' | 'sections' | 'surplus'): boolean {
+  isDraftFieldDiffFromPrevClosing(field: 'bankPln' | 'bankEur' | 'deposits' | 'cashDesk' | 'sections' | 'surplus'): boolean {
     if (!this.prevClosingDefaults) return false;
     if (field === 'bankPln') {
       return Math.abs((Number(this.openingBalancesDraft.bankPln) || 0) - this.prevClosingDefaults.bankPlnStartingBalance) >= 0.01;
@@ -2632,13 +2824,16 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (field === 'deposits') {
       return Math.abs((Number(this.openingBalancesDraft.termDepositsPln) || 0) - this.prevClosingDefaults.termDepositsStartingBalance) >= 0.01;
     }
+    if (field === 'cashDesk') {
+      return Math.abs((Number(this.openingBalancesDraft.cashDeskPln) || 0) - this.prevClosingDefaults.cashDeskStartingBalance) >= 0.01;
+    }
     if (field === 'sections') {
       return Math.abs((Number(this.openingBalancesDraft.sectionReservesPln) || 0) - this.prevClosingDefaults.sectionReservesStartingBalance) >= 0.01;
     }
     return Math.abs((Number(this.openingBalancesDraft.unspentSurplusPln) || 0) - this.prevClosingDefaults.unspentOperatingSurplusCarryover) >= 0.01;
   }
 
-  resetOpeningBalanceField(field: 'bankPln' | 'bankEur' | 'deposits' | 'sections' | 'surplus'): void {
+  resetOpeningBalanceField(field: 'bankPln' | 'bankEur' | 'deposits' | 'cashDesk' | 'sections' | 'surplus'): void {
     if (!this.prevClosingDefaults || !this.isOpeningBalancesDraftEditable) return;
     if (field === 'bankPln') {
       this.openingBalancesDraft.bankPln = this.prevClosingDefaults.bankPlnStartingBalance;
@@ -2648,6 +2843,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       this.openingBalancesDraft.eurExchangeDate = this.prevClosingDefaults.eurExchangeDate;
     } else if (field === 'deposits') {
       this.openingBalancesDraft.termDepositsPln = this.prevClosingDefaults.termDepositsStartingBalance;
+    } else if (field === 'cashDesk') {
+      this.openingBalancesDraft.cashDeskPln = this.prevClosingDefaults.cashDeskStartingBalance;
     } else if (field === 'sections') {
       this.openingBalancesDraft.sectionReservesPln = this.prevClosingDefaults.sectionReservesStartingBalance;
     } else {
@@ -2690,6 +2887,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       this.openingBalancesDraft.eurExchangeRate = defaults.eurExchangeRate;
       this.openingBalancesDraft.eurExchangeDate = defaults.eurExchangeDate;
       this.openingBalancesDraft.termDepositsPln = defaults.termDepositsStartingBalance;
+      this.openingBalancesDraft.cashDeskPln = defaults.cashDeskStartingBalance;
       this.openingBalancesDraft.sectionReservesPln = defaults.sectionReservesStartingBalance;
       this.openingBalancesDraft.unspentSurplusPln = defaults.unspentOperatingSurplusCarryover;
 

@@ -1195,6 +1195,10 @@
       <!-- Exports Subnav Tabs -->
       <div class="exportsSubnavWrap">
         <ion-segment [(ngModel)]="exportSubtab" class="exportsSubnavSegment">
+          <ion-segment-button value="DOCUMENTS">
+            <ion-icon name="documents-outline"></ion-icon>
+            <ion-label>{{ 'CONFIGURATIONS.EXPORTS_SUBTAB_DOCUMENTS' | translate }}</ion-label>
+          </ion-segment-button>
           <ion-segment-button value="REQUESTS">
             <ion-icon name="document-text-outline"></ion-icon>
             <ion-label>{{ 'COMMON.REQUESTS' | translate }}</ion-label>
@@ -1206,7 +1210,216 @@
         </ion-segment>
       </div>
 
-      <!-- SUBTAB 1: REQUESTS EXPORTS (CSV / EXCEL) -->
+      <!-- SUBTAB 1: DOCUMENTS EXPORTS (IDENTITY, FOOTER & LOGO) -->
+      <div *ngIf="exportSubtab === 'DOCUMENTS'">
+        <!-- Missing Required Fields Warning Banner (only shown when something required is empty) -->
+        <ion-list class="aList" *ngIf="isExportDocumentsMissingBannerVisible">
+          <ion-item color="warning" lines="none">
+            <ion-icon name="alert-circle-outline" slot="start"></ion-icon>
+            <ion-label class="ion-text-wrap">
+              {{ 'CONFIGURATIONS.EXPORTS_DOC_MISSING_BANNER' | translate }}
+            </ion-label>
+          </ion-item>
+        </ion-list>
+
+        <!-- Required Document Entity Settings -->
+        <ion-list class="aList">
+          <ion-list-header>
+            <ion-label>
+              <h2>{{ 'CONFIGURATIONS.EXPORTS_DOC_ENTITY_TITLE' | translate }}</h2>
+              <p>{{ 'CONFIGURATIONS.EXPORTS_DOC_ENTITY_I' | translate }}</p>
+            </ion-label>
+          </ion-list-header>
+
+          <!-- Document Export Organisation Name (English) -->
+          <ion-item class="resourceItem" *ngIf="isLanguageAvailable('en')">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_EN' | translate }} *</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput"
+                  readonly
+                  [value]="configurations.exportOrganisationName?.en || ''"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportOrganisationName('en')"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportOrganisationName('en')"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+            <ion-note slot="helper">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_EN_I' | translate }}</ion-note>
+          </ion-item>
+
+          <!-- Document Export Organisation Name (Polish) -->
+          <ion-item class="resourceItem" *ngIf="isLanguageAvailable('pl')">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_PL' | translate }} *</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput"
+                  readonly
+                  [value]="configurations.exportOrganisationName?.pl || ''"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportOrganisationName('pl')"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportOrganisationName('pl')"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+            <ion-note slot="helper">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_PL_I' | translate }}</ion-note>
+          </ion-item>
+
+          <!-- Document Export Organisation NIP -->
+          <ion-item class="resourceItem">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NIP' | translate }} *</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput font-mono"
+                  readonly
+                  [value]="formattedExportNip"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportOrganisationNip()"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportOrganisationNip()"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+            <ion-note slot="helper">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NIP_I' | translate }}</ion-note>
+          </ion-item>
+        </ion-list>
+
+        <!-- PDF Footer & Branding (Optional) -->
+        <ion-list class="aList ion-margin-top">
+          <ion-list-header>
+            <ion-label>
+              <h2>{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_TITLE' | translate }}</h2>
+              <p>{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_I' | translate }}</p>
+            </ion-label>
+          </ion-list-header>
+
+          <!-- Right PDF Footer Mode Toggle -->
+          <ion-item>
+            <ion-label class="ion-text-wrap">
+              {{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_ALWAYS_ORG' | translate }}
+              <p>{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_ALWAYS_ORG_I' | translate }}</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              [disabled]="!canModifyExports()"
+              [checked]="configurations.exportPdfFooterMode === 'ORGANISATION_NAME'"
+              (ionChange)="toggleExportPdfFooterMode($event.detail.checked)"
+            ></ion-toggle>
+          </ion-item>
+
+          <!-- Right PDF Footer Organisation Name (English) -->
+          <ion-item class="resourceItem" *ngIf="isLanguageAvailable('en')">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_NAME_EN' | translate }}</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput"
+                  readonly
+                  [value]="configurations.exportFooterOrganisationName?.en || ''"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportFooterOrganisationName('en')"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportFooterOrganisationName('en')"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+          </ion-item>
+
+          <!-- Right PDF Footer Organisation Name (Polish) -->
+          <ion-item class="resourceItem" *ngIf="isLanguageAvailable('pl')">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_NAME_PL' | translate }}</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput"
+                  readonly
+                  [value]="configurations.exportFooterOrganisationName?.pl || ''"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportFooterOrganisationName('pl')"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportFooterOrganisationName('pl')"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+          </ion-item>
+
+          <!-- Organisation Logo -->
+          <ion-item class="logoConfigItem">
+            <div class="logoConfigLayout">
+              <div class="logoConfigText">
+                <div class="logoConfigTitle">{{ 'CONFIGURATIONS.ORGANISATION_LOGO' | translate }}</div>
+                <p class="logoConfigDesc">{{ 'CONFIGURATIONS.ORGANISATION_LOGO_I' | translate }}</p>
+              </div>
+              <div class="logoConfigControls">
+                <ion-thumbnail class="logoThumbnail">
+                  <ion-img [src]="configurations.organisationLogoURL || app.getOrganisationLogo()"></ion-img>
+                </ion-thumbnail>
+                <input #organisationLogoInput type="file" accept="image/*" style="display: none" (change)="uploadOrganisationLogo($event)" />
+                <div class="logoConfigButtons" *ngIf="canModifyExports()">
+                  <ion-button fill="clear" size="small" color="medium" (click)="organisationLogoInput.click()">
+                    <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="danger" (click)="resetOrganisationLogo()" *ngIf="configurations.organisationLogoURL">
+                    <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+          </ion-item>
+        </ion-list>
+      </div>
+
+      <!-- SUBTAB 2: REQUESTS EXPORTS (CSV / EXCEL) -->
       <div *ngIf="exportSubtab === 'REQUESTS'">
         <!-- Format and Locale Options -->
         <ion-list class="aList">
@@ -1971,31 +2184,6 @@
         </div>
       </ion-item>
 
-      <!-- Organisation Logo -->
-      <ion-item class="logoConfigItem">
-        <div class="logoConfigLayout">
-          <div class="logoConfigText">
-            <div class="logoConfigTitle">{{ 'CONFIGURATIONS.ORGANISATION_LOGO' | translate }}</div>
-            <p class="logoConfigDesc">{{ 'CONFIGURATIONS.ORGANISATION_LOGO_I' | translate }}</p>
-          </div>
-          <div class="logoConfigControls">
-            <ion-thumbnail class="logoThumbnail">
-              <ion-img [src]="configurations.organisationLogoURL || app.getOrganisationLogo()"></ion-img>
-            </ion-thumbnail>
-            <input #organisationLogoInput type="file" accept="image/*" style="display: none" (change)="uploadOrganisationLogo($event)" />
-            <div class="logoConfigButtons" *ngIf="canModifyOptions()">
-              <ion-button fill="clear" size="small" color="medium" (click)="organisationLogoInput.click()">
-                <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
-              </ion-button>
-              <ion-button fill="clear" size="small" color="danger" (click)="resetOrganisationLogo()" *ngIf="configurations.organisationLogoURL">
-                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
-              </ion-button>
-            </div>
-          </div>
-        </div>
-      </ion-item>
-
-
       <!-- Users Origin Display Preference -->
       <ion-item>
         <ion-label position="stacked">{{ 'CONFIGURATIONS.ORIGIN_DISPLAY_PREFERENCE' | translate }}</ion-label>
@@ -2587,6 +2775,33 @@
             <ion-select-option value="ERSTE_BANK_POLSKA">{{ 'CONFIGURATIONS.FINANCES_CSV_SCHEME_ERSTE' | translate }}</ion-select-option>
           </ion-select>
         </ion-item>
+
+        <!-- Cash Desk Petty Cash Limit (PLN) -->
+        <ion-item class="resourceItem">
+          <div class="stackedActionContent">
+            <div class="stackedActionLabel">{{ 'CONFIGURATIONS.FINANCES_CASH_DESK_PETTY_LIMIT' | translate }}</div>
+            <div class="stackedActionMain">
+              <ion-input
+                class="stackedActionInput"
+                readonly
+                [value]="(configurations.financesConfig?.cashDeskPettyCashLimitPln ?? 1000) > 0 ? formatMoney(configurations.financesConfig?.cashDeskPettyCashLimitPln ?? 1000) : ('CONFIGURATIONS.FINANCES_CASH_DESK_PETTY_LIMIT_OFF' | translate)"
+                (click)="canModifyFinances() && changeCashDeskPettyCashLimit()"
+              ></ion-input>
+              <div class="stackedActionButtons" *ngIf="canModifyFinances()">
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="changeCashDeskPettyCashLimit()"
+                  [title]="'COMMON.EDIT' | translate"
+                >
+                  <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                </ion-button>
+              </div>
+            </div>
+          </div>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_CASH_DESK_PETTY_LIMIT_I' | translate }}</ion-note>
+        </ion-item>
       </ion-list>
 
       <!-- Budget Opening Balances Lock Management -->
@@ -2648,6 +2863,7 @@
               PLN: {{ formatMoney(ob.bankPln) }} •
               EUR: {{ formatMoney(ob.bankEurInPln) }} •
               {{ 'COMMON.TERM_DEPOSITS' | translate }}: {{ formatMoney(ob.termDepositsPln) }} •
+              {{ 'COMMON.CASH_DESK_PLN' | translate }}: {{ formatMoney(ob.cashDeskPln || 0) }} •
               {{ 'CONFIGURATIONS.FINANCES_OB_SECTION_RESERVES_SHORT' | translate }}: {{ formatMoney(ob.sectionReservesStartingBalance) }} •
               <strong>{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}: {{ formatMoney(ob.totalOpeningBalance) }}</strong>
             </p>
@@ -2765,8 +2981,19 @@
               <div class="obEditorField">
                 <div class="obFieldLabelRow">
                   <label>{{ 'CONFIGURATIONS.FINANCES_OB_CASH_DESK' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('cashDesk')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    (click)="resetOpeningBalanceField('cashDesk')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
                 </div>
                 <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.cashDeskPln" />
+                <span class="obComputedHint" *ngIf="prevClosingDefaults">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.cashDeskStartingBalance) } }}
+                </span>
               </div>
 
               <div class="obEditorField">

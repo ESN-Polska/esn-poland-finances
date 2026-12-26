@@ -40,9 +40,13 @@
     --background: var(--bg-card);
     --color: var(--text-dark);
     --border-radius: 10px;
+    --border-width: 0;
+    --inner-border-width: 0;
     --padding-start: 16px;
     --padding-end: 16px;
     margin-bottom: 8px;
+    border-radius: 10px;
+    overflow: hidden;
     border: 1px solid var(--border-color);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
     transition: background-color 0.2s ease;
@@ -83,6 +87,10 @@
 
     &.permissionChild {
       --padding-start: 36px;
+
+      &.permissionGrandChild {
+        --padding-start: 60px;
+      }
     }
 
     &.assignedUserItem {
