@@ -670,15 +670,15 @@
       "BADGE": "Skorygowano",
       "BADGE_DATE": "Skorygowano {{date}}",
       "BANNER_TITLE": "Korekta",
-      "AMOUNT_UPDATED_ONLY": "Zaktualizowano łączną kwotę delegacji.",
       "TOGGLE_LABEL": "Wprowadzono korektę delegacji",
       "TOGGLE_HINT": "Opcjonalnie podaj nową łączną kwotę lub krótki opis korekty widoczny na wniosku.",
       "NEW_AMOUNT_LABEL": "Nowa łączna kwota (PLN)",
       "NEW_AMOUNT_PH": "Zostaw puste, jeśli kwota bez zmian",
-      "NOTE_LABEL": "Komentarz o korekcie (widoczny na wniosku)",
+      "NOTE_LABEL": "Opis korekty (widoczny na wniosku)",
       "NOTE_PH": "np. Poprawiono literówkę w nazwisku lub stawkę diety.",
-      "MODAL_INFO_HINT": "Oryginalne załączniki ze wniosku pozostają bez zmian. Nowa kwota zaktualizuje sumę wniosku i WYPŁACONE.",
-      "INVALID_AMOUNT": "Podaj poprawną kwotę (nieujemną liczbę)."
+      "MODAL_INFO_HINT": "Nowa kwota zaktualizuje sumę wniosku.",
+      "INVALID_AMOUNT": "Podaj poprawną kwotę (nieujemną liczbę).",
+      "NOTE_REQUIRED": "Podaj opis korekty."
     },
     "TYPES": {
       "INVOICE_REIMBURSEMENT": "Wniosek o zwrot",

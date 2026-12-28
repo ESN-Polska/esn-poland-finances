@@ -227,11 +227,13 @@ export class EmailTemplateComponent implements OnInit {
     }
   }
 
-  public async loadActiveTemplate(): Promise<void> {
-    const loading = await this.loadingCtrl.create({
-      message: this.translate.instant('COMMON.LOADING')
-    });
-    await loading.present();
+  public async loadActiveTemplate(showLoading = true): Promise<void> {
+    const loading = showLoading
+      ? await this.loadingCtrl.create({
+          message: this.translate.instant('COMMON.LOADING')
+        })
+      : null;
+    if (loading) await loading.present();
     try {
       const data = await this.configurationsService.getEmailTemplate(this.activeTemplateKey);
       this.subject = data.subject || '';
@@ -246,7 +248,7 @@ export class EmailTemplateComponent implements OnInit {
       console.error('Failed to load email template', err);
       this.showToast(this.translate.instant('COMMON.SOMETHING_WENT_WRONG'), 'danger');
     } finally {
-      await loading.dismiss();
+      if (loading) await loading.dismiss();
     }
   }
 
@@ -273,6 +275,9 @@ export class EmailTemplateComponent implements OnInit {
       requestId: '1/2026',
       status: isEn ? 'APPROVED' : 'ZATWIERDZONY',
       hasPaymentConfirmation: 'true',
+      hasDelegationCorrection: 'true',
+      originalDetail: '270.00 PLN',
+      correctionNote: isEn ? 'Fixed a typo in the name and updated the per diem rate.' : 'Poprawiono literówkę w nazwisku i stawkę diety.',
       section: 'ESN Poland',
       submitterName: this.app.currentUser?.getDisplayName() || (isEn ? 'John Smith' : 'Jan Kowalski'),
       advanceNumber: '01/2026',
@@ -432,7 +437,7 @@ export class EmailTemplateComponent implements OnInit {
               if (this.templatesState[this.currentLang]) {
                 delete this.templatesState[this.currentLang];
               }
-              await this.loadActiveTemplate();
+              await this.loadActiveTemplate(false);
               this.showToast(this.translate.instant('COMMON.OPERATION_COMPLETED'), 'success');
             } catch (err) {
               console.error('Failed to reset template', err);

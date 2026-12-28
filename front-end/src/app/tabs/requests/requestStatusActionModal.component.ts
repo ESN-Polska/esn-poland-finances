@@ -141,16 +141,19 @@ export interface RequestStatusActionModalResult {
 
             <div class="field-group">
               <label class="field-label" for="correctionNoteInput">
-                {{ 'REQUESTS.DELEGATION_CORRECTION.NOTE_LABEL' | translate }}
+                {{ 'REQUESTS.DELEGATION_CORRECTION.NOTE_LABEL' | translate }} *
               </label>
               <textarea
                 id="correctionNoteInput"
                 rows="3"
                 maxlength="500"
                 class="std-textarea"
+                [class.is-invalid]="!!noteError"
                 [(ngModel)]="correctionNote"
+                (ngModelChange)="noteError = ''"
                 [placeholder]="'REQUESTS.DELEGATION_CORRECTION.NOTE_PH' | translate"
               ></textarea>
+              <span class="field-error" *ngIf="noteError">{{ noteError }}</span>
             </div>
 
             <div class="correction-hint-row">
@@ -483,6 +486,7 @@ export class RequestStatusActionModalComponent implements OnInit {
   public delegationCorrected = false;
   public correctedAmountInput = '';
   public correctionNote = '';
+  public noteError = '';
   public amountError = '';
 
   constructor(
@@ -541,6 +545,7 @@ export class RequestStatusActionModalComponent implements OnInit {
   public confirm(): void {
     this.commentError = '';
     this.amountError = '';
+    this.noteError = '';
 
     const trimmedComment = (this.comment || '').trim();
     if (this.mode === 'CHANGES_REQUESTED' && !trimmedComment) {
@@ -554,6 +559,7 @@ export class RequestStatusActionModalComponent implements OnInit {
 
     if (this.mode === 'APPROVE' && this.request?.requestType === 'DELEGATION_SETTLEMENT') {
       let parsedAmount: number | undefined;
+      let trimmedNote: string | undefined;
       if (this.delegationCorrected) {
         const raw = (this.correctedAmountInput || '').trim();
         if (raw) {
@@ -564,6 +570,11 @@ export class RequestStatusActionModalComponent implements OnInit {
           }
           parsedAmount = Math.round(val * 100) / 100;
         }
+        trimmedNote = (this.correctionNote || '').trim();
+        if (!trimmedNote) {
+          this.noteError = this.translate.instant('REQUESTS.DELEGATION_CORRECTION.NOTE_REQUIRED');
+          return;
+        }
       }
 
       const result: RequestStatusActionModalResult = {
@@ -572,7 +583,7 @@ export class RequestStatusActionModalComponent implements OnInit {
         ...(this.delegationCorrected
           ? {
               delegationCorrectedAmount: parsedAmount,
-              delegationCorrectionNote: (this.correctionNote || '').trim() || undefined
+              delegationCorrectionNote: trimmedNote
             }
           : {})
       };

@@ -893,6 +893,16 @@ class RequestsHandler extends ResourceController {
 
     if (canManage && existing.requestType === 'DELEGATION_SETTLEMENT') {
       if (updates.delegationCorrected === true) {
+        const note = String(
+          updates.delegationCorrectionNote !== undefined
+            ? updates.delegationCorrectionNote
+            : existing.delegationCorrectionNote || ''
+        ).trim();
+        if (!note) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Correction note is required when marking a delegation as corrected');
+        }
+        updates.delegationCorrectionNote = note;
         updates.delegationCorrectedAt =
           existing.delegationCorrected && existing.delegationCorrectedAt
             ? existing.delegationCorrectedAt
@@ -1852,11 +1862,27 @@ class RequestsHandler extends ResourceController {
         }
       }
 
+      const isApprovedDelegationCorrected =
+        targetStatus === 'APPROVED' &&
+        request.requestType === 'DELEGATION_SETTLEMENT' &&
+        Boolean(request.delegationCorrected);
+      const originalDetail =
+        isApprovedDelegationCorrected && request.hasDelegationAmountCorrection()
+          ? `${Number(request.delegationTotalAmount || 0).toFixed(2)} ${request.currency || 'PLN'}`
+          : '';
+      const correctionNote = isApprovedDelegationCorrected
+        ? String(request.delegationCorrectionNote || '').trim()
+        : '';
+      const hasDelegationCorrection = Boolean(isApprovedDelegationCorrected && correctionNote);
+
       const templateData = {
         user: request.userDisplayName || request.userId,
         requestId: request.requestId,
         title: this.resolveRequestTypeTitle(request.requestType, lang),
         detail: totalAmount,
+        originalDetail,
+        correctionNote,
+        hasDelegationCorrection,
         url: requestUrl,
         portalUrl: BASE_URL,
         message: emailMessage,

@@ -442,12 +442,12 @@
                 <span class="cell-val font-semibold">{{ request.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
               </div>
             </div>
-            <div class="info-cell full-width" *ngIf="request.delegationCorrected && (request.delegationCorrectionNote || request.delegationCorrectedAt)">
+            <div class="info-cell full-width" *ngIf="request.delegationCorrected && request.delegationCorrectionNote">
               <div class="delegation-correction-banner">
                 <ion-icon name="information-circle-outline"></ion-icon>
                 <div class="correction-banner-body">
                   <strong>{{ 'REQUESTS.DELEGATION_CORRECTION.BANNER_TITLE' | translate }}: </strong>
-                  <span>{{ request.delegationCorrectionNote || ('REQUESTS.DELEGATION_CORRECTION.AMOUNT_UPDATED_ONLY' | translate) }}</span>
+                  <span>{{ request.delegationCorrectionNote }}</span>
                 </div>
               </div>
             </div>

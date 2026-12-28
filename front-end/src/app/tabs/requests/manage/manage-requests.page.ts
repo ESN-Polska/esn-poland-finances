@@ -546,10 +546,7 @@ export class ManageRequestsPage implements OnInit {
             delegationCorrected: false
           };
 
-      const historyNote =
-        data.comment ||
-        (data.delegationCorrected && data.delegationCorrectionNote) ||
-        'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED';
+      const historyNote = data.comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED';
       await this.executeStatusChange(req.requestId, 'APPROVED', historyNote, undefined, undefined, undefined, extraUpdates);
       return;
     }
