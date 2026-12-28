@@ -222,7 +222,7 @@
                 <label *ngIf="canEdit" class="uploadLabel">
                   <ion-icon name="cloud-upload-outline"></ion-icon>
                   <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.ATTACH_FILE' | translate }}</span>
-                  <input type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.webp" (change)="onItemFileSelected($event, it)" />
+                  <input type="file" hidden accept=".pdf,.png,.jpg,.jpeg" (change)="onItemFileSelected($event, it)" />
                 </label>
               </div>
 
@@ -241,7 +241,7 @@
           <label *ngIf="canEdit" class="uploadLabel">
             <ion-icon name="cloud-upload-outline"></ion-icon>
             <span>{{ 'REQUESTS.ADVANCE_SETTLEMENT.ATTACH_RETURN' | translate }}</span>
-            <input type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg,.webp" (change)="onReturnFileSelected($event)" />
+            <input type="file" multiple hidden accept=".pdf,.png,.jpg,.jpeg" (change)="onReturnFileSelected($event)" />
           </label>
         </div>
 

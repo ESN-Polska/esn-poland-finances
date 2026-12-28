@@ -971,6 +971,163 @@ test('GET /requests resolves userNotificationEmail from user profile without per
     assert.ok(created.statusCode === 200 || created.statusCode === 201);
     const stored = env.getItem(TEST_TABLES.requests, created.body.requestId);
     assert.equal(stored.userNotificationEmail, undefined);
+
+    // Default GET /requests (own list) resolves userNotificationEmail
+    const defaultListRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests',
+        user: { userId: 'u-custom-email', email: 'primary@esn.pl' }
+      })
+    );
+    assert.equal(defaultListRes.statusCode, 200);
+    const listedOwn = (defaultListRes.body as any[]).find((r) => r.requestId === '1/2026');
+    assert.ok(listedOwn);
+    assert.equal(listedOwn.userNotificationEmail, 'private.alerts@gmail.com');
+
+    // PATCH /requests/{id} resolves userNotificationEmail in response
+    const patchNotifRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/1%2F2026',
+        pathParameters: { id: '1/2026' },
+        user: managerActor,
+        body: { adminRemarks: 'Checked email resolution' }
+      })
+    );
+    assert.equal(patchNotifRes.statusCode, 200);
+    assert.equal(patchNotifRes.body.userNotificationEmail, 'private.alerts@gmail.com');
+  } finally {
+    env.restore();
+  }
+});
+
+test('GET /requests/{id} signs otherReceipts S3 keys and getFreshAuthenticatedUser preserves live guest preset IDs over stale DB user values', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    const appTag = getUserUploadOwnerTag('del-owner');
+    const receiptKey = `documents/dev/u_${appTag}/other_taxi.pdf`;
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-06-01T10:00:00.000Z',
+        guestAccessEnabled: true,
+        requestsConfig: {
+          maxDocumentsPerRequest: 30,
+          maxFinancialAmount: 10000000,
+          positionPresets: [
+            {
+              id: 'pos-live',
+              label: { pl: 'Prelegent', en: 'Speaker' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: ['PL:country-treasurer'],
+              usernames: []
+            }
+          ],
+          sourceOfFundingPresets: [
+            {
+              id: 'fund-live',
+              label: { pl: 'Grant', en: 'Grant' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: ['PL:country-treasurer'],
+              usernames: []
+            }
+          ]
+        },
+        guestInvitations: [
+          {
+            id: 'inv-preset-live',
+            guestName: 'Preset Guest',
+            guestEmail: 'presetguest@example.com',
+            purpose: 'Event',
+            position: 'Prelegent',
+            positionPresetId: 'pos-live',
+            defaultSourceOfFunding: 'Grant',
+            defaultSourceOfFundingPresetId: 'fund-live',
+            allowedRequestTypes: ['INVOICE_REIMBURSEMENT'],
+            status: 'ACTIVE',
+            isMultiUse: true,
+            expiresAt: '2099-01-01T00:00:00.000Z'
+          }
+        ]
+      }
+    ]);
+    env.seedTable(TEST_TABLES.users, [
+      { userId: 'del-owner', email: 'del@esn.pl', roles: ['section-active_member'] },
+      {
+        userId: 'guest-preset-live',
+        email: 'presetguest@example.com',
+        isGuest: true,
+        guestInvitationId: 'inv-preset-live',
+        // Stale older preset IDs stored in DB user record
+        guestPositionPresetId: 'pos-stale',
+        guestDefaultSourceOfFundingPresetId: 'fund-stale',
+        roles: ['GUEST']
+      }
+    ]);
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: '77/2026',
+        year: 2026,
+        sequenceNumber: 77,
+        requestType: 'DELEGATION_SETTLEMENT',
+        status: 'SUBMITTED',
+        userId: 'del-owner',
+        userEmail: 'del@esn.pl',
+        currency: 'PLN',
+        otherReceipts: [{ fileId: 'or1', fileName: 'other_taxi.pdf', s3Key: receiptKey }],
+        createdAt: '2026-06-01T10:00:00.000Z'
+      }
+    ]);
+
+    // 1. otherReceipts S3 keys are signed on GET /requests/{id}
+    const fetched = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/77%2F2026',
+        pathParameters: { id: '77/2026' },
+        user: { userId: 'del-owner', email: 'del@esn.pl' }
+      })
+    );
+    assert.equal(fetched.statusCode, 200);
+    assert.equal(fetched.body.otherReceipts.length, 1);
+    assert.equal(fetched.body.otherReceipts[0].url, `https://signed.example.test/get/${receiptKey}`);
+
+    // 2. getFreshAuthenticatedUser preserves live guestPositionPresetId / guestDefaultSourceOfFundingPresetId over DB stale IDs
+    const guestPost = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: {
+          userId: 'guest-preset-live',
+          email: 'presetguest@example.com',
+          isGuest: true,
+          guestInvitationId: 'inv-preset-live',
+          guestPositionPresetId: 'pos-live',
+          guestDefaultSourceOfFundingPresetId: 'fund-live',
+          roles: ['GUEST']
+        },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Prelegent',
+          positionPresetId: 'pos-live',
+          sourceOfFunding: 'Grant',
+          sourceOfFundingPresetId: 'fund-live',
+          documents: []
+        }
+      })
+    );
+    assert.equal(guestPost.statusCode, 200);
+    assert.equal(guestPost.body.positionPresetId, 'pos-live');
+    assert.equal(guestPost.body.sourceOfFundingPresetId, 'fund-live');
   } finally {
     env.restore();
   }

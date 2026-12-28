@@ -293,7 +293,8 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
     if (event?.target) event.target.value = '';
     if (!file || !this.canEdit) return;
     if (file.size > AdvanceSettlementPage.MAX_FILE_SIZE_BYTES) {
-      await this.showToast('COMMON.FILE_TOO_LARGE', 'warning');
+      const maxMb = Math.round(AdvanceSettlementPage.MAX_FILE_SIZE_BYTES / (1024 * 1024));
+      await this.showToast('REQUESTS.VALIDATION.FILE_TOO_LARGE', 'warning', { max: `${maxMb}MB` });
       return;
     }
     this.activeUploads++;
@@ -343,7 +344,8 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
     try {
       for (const file of Array.from(files)) {
         if (file.size > AdvanceSettlementPage.MAX_FILE_SIZE_BYTES) {
-          await this.showToast('COMMON.FILE_TOO_LARGE', 'warning');
+          const maxMb = Math.round(AdvanceSettlementPage.MAX_FILE_SIZE_BYTES / (1024 * 1024));
+          await this.showToast('REQUESTS.VALIDATION.FILE_TOO_LARGE', 'warning', { max: `${maxMb}MB` });
           continue;
         }
         const res = await this.mediaService.uploadDocument(file);
@@ -485,8 +487,8 @@ export class AdvanceSettlementPage implements OnInit, OnDestroy {
     }
   }
 
-  private async showToast(keyOrMsg: string, color: string): Promise<void> {
-    const tr = this.translate.instant(keyOrMsg);
+  private async showToast(keyOrMsg: string, color: string, params?: Record<string, any>): Promise<void> {
+    const tr = this.translate.instant(keyOrMsg, params);
     const toast = await this.toastCtrl.create({
       message: tr && tr !== keyOrMsg ? tr : keyOrMsg,
       duration: 3000,

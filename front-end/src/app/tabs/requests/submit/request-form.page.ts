@@ -2195,15 +2195,51 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     });
   }
 
+  private computePlainGrossAmounts(): { plnAmount: number; eurAmount: number } {
+    if (this.request.requestType === 'ADVANCE_PAYMENT') {
+      const advAmount =
+        parseLocaleNumber(this.request.requestedAmountPLN ?? this.request.totalGrossAmount) || 0;
+      const curr = (this.request.currency || 'PLN').toUpperCase();
+      return {
+        plnAmount: curr === 'PLN' ? advAmount : 0,
+        eurAmount: curr === 'EUR' ? advAmount : 0
+      };
+    }
+    if (this.request.requestType === 'DELEGATION_SETTLEMENT') {
+      return {
+        plnAmount: parseLocaleNumber(this.request.delegationTotalAmount ?? this.request.totalGrossAmount) || 0,
+        eurAmount: 0
+      };
+    }
+    if (this.request.documents && this.request.documents.length > 0) {
+      const plnSum = this.request.documents
+        .filter((d) => (d.currency || 'PLN').toUpperCase() !== 'EUR')
+        .reduce((acc, d) => acc + (parseLocaleNumber(d.grossAmount) || 0), 0);
+      const eurSum = this.request.documents
+        .filter((d) => (d.currency || '').toUpperCase() === 'EUR')
+        .reduce((acc, d) => acc + (parseLocaleNumber(d.grossAmount) || 0), 0);
+      return {
+        plnAmount: Math.round(plnSum * 100) / 100,
+        eurAmount: Math.round(eurSum * 100) / 100
+      };
+    }
+    const fallbackAmount = parseLocaleNumber(this.request.totalGrossAmount) || 0;
+    const curr = (this.request.currency || 'PLN').toUpperCase();
+    return {
+      plnAmount: curr === 'PLN' ? fallbackAmount : 0,
+      eurAmount: curr === 'EUR' ? fallbackAmount : 0
+    };
+  }
+
   private validateForSubmission(): boolean {
+    this.recalculateTotals(true);
     const user = this.appService.currentUser;
     if (user?.isGuest) {
       if (!this.isTypeAllowed(this.request.requestType as FinancialRequestType)) {
         this.showToast('CONFIGURATIONS.GUEST_TYPE_NOT_ALLOWED', 'danger');
         return false;
       }
-      const plnAmount = this.request.getGrossAmountPLN();
-      const eurAmount = this.request.getGrossAmountEUR();
+      const { plnAmount, eurAmount } = this.computePlainGrossAmounts();
       const totalGross = parseLocaleNumber(this.request.totalGrossAmount) || 0;
       const exceedsPlnOrEstimatedEur =
         totalGross > (user.guestMaxAmount || Infinity) ||

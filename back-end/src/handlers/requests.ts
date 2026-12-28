@@ -244,11 +244,13 @@ class RequestsHandler extends ResourceController {
     ].filter(Boolean))) as string[];
 
     const rawItems = await this.queryRequestsByCandidateUserIds(candidateUserIds);
-    return rawItems
+    const list = rawItems
       .map((x: any) => new FinancialRequest(x))
       .filter((r: FinancialRequest) => r.isOwnedBy(user))
       .map((r: FinancialRequest) => this.sanitizeRequestForUser(r, user))
       .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    await this.attachResolvedNotificationEmails(list);
+    return list;
   }
 
   private sanitizeRequestForUser(request: FinancialRequest, user: User): FinancialRequest {
@@ -979,7 +981,11 @@ class RequestsHandler extends ResourceController {
       }
     }
 
-    return this.sanitizeRequestForUser(updated, user);
+    const sanitized = this.sanitizeRequestForUser(updated, user);
+    if (isOwner || this.canViewNotificationEmail(user)) {
+      await this.attachResolvedNotificationEmails([sanitized]);
+    }
+    return sanitized;
   }
 
   /**
@@ -1093,7 +1099,16 @@ class RequestsHandler extends ResourceController {
           Key: { userId: tokenUser.userId.toLowerCase() }
         });
         if (dbUser) {
-          return new User({ ...tokenUser, ...dbUser });
+          return new User({
+            ...tokenUser,
+            ...dbUser,
+            ...(tokenUser.guestPositionPresetId !== undefined
+              ? { guestPositionPresetId: tokenUser.guestPositionPresetId }
+              : {}),
+            ...(tokenUser.guestDefaultSourceOfFundingPresetId !== undefined
+              ? { guestDefaultSourceOfFundingPresetId: tokenUser.guestDefaultSourceOfFundingPresetId }
+              : {})
+          });
         }
       } catch (err) {
         this.logger.warn('Failed to load user record from DB in requests handler', err);
@@ -1472,6 +1487,13 @@ class RequestsHandler extends ResourceController {
       for (const att of request.advanceAttachments) {
         if (att.s3Key) {
           att.url = await signKey(att.s3Key);
+        }
+      }
+    }
+    if (request.otherReceipts) {
+      for (const receipt of request.otherReceipts) {
+        if (receipt.s3Key) {
+          receipt.url = await signKey(receipt.s3Key);
         }
       }
     }
