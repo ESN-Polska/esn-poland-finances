@@ -17,7 +17,7 @@ flowchart LR
   APIGW --> AuthFn["Lambda: auth (Authorizer)"]
   APIGW --> Handlers["Resource Lambdas (Node.js 22 ARM64)"]
 
-  Handlers --> DDB["Amazon DynamoDB (12 Tables, Pay-Per-Request)"]
+  Handlers --> DDB["Amazon DynamoDB (Pay-Per-Request)"]
   Handlers --> S3_Media["S3 Media Bucket (Private + Public Prefixes)"]
   Handlers --> SSM["SSM Parameter Store + KMS (KsefSecretsKey)"]
   Handlers --> SES["Amazon SES (SESStack)"]
@@ -47,7 +47,7 @@ All stacks are defined in [`back-end/deploy/main.ts`](../back-end/deploy/main.ts
 ### Per-Stage Stacks (`--context stage=dev|prod`)
 | Stack ID Pattern | Source | Responsibility |
 | :--- | :--- | :--- |
-| `esn-poland-finances-<stage>-api` | [`api-stack.ts`](../back-end/deploy/api-stack.ts) | DynamoDB tables (`deletionProtection` on `prod`), AWS Backup plan/vault + SNS alerts (`prod` only), HTTP API Gateway v2, Lambda authorizer, per-resource Lambda functions, KMS CMK for KSeF, IAM least-privilege policies, EventBridge schedules, and SES template S3 deployment. |
+| `esn-poland-finances-<stage>-api` | [`api-stack.ts`](../back-end/deploy/api-stack.ts) | DynamoDB tables (`deletionProtection` on `prod`), AWS Backup plan/vault + SNS alerts (`prod` only), HTTP API Gateway v2, Lambda authoriser, per-resource Lambda functions, KMS CMK for KSeF, IAM least-privilege policies, EventBridge schedules, and SES template S3 deployment. |
 | `esn-poland-finances-<stage>-front-end` | [`front-end-stack.ts`](../back-end/deploy/front-end-stack.ts) | Private S3 bucket (`esn-poland-finances-<stage>-front-end`), CloudFront distribution with SPA 403/404 -> `/index.html` fallback, security response headers, and Route53 DNS records. |
 
 ---
@@ -56,16 +56,17 @@ All stacks are defined in [`back-end/deploy/main.ts`](../back-end/deploy/main.ts
 
 Each logical resource maps to a dedicated Node.js 22 (`ARM_64`) Lambda bundled with esbuild (`NodejsFunction`). Default configuration is `512 MB` RAM and `30s` timeout, with targeted overrides:
 
-- `auth`: `256 MB`, `30s` — HTTP API simple Lambda authorizer (`$request.header.Authorization`, `resultsCacheTtl: 0s`), fail-closed against `configurations` and `users` DynamoDB tables.
+- `auth`: `256 MB`, `30s` — HTTP API simple Lambda authoriser (`$request.header.Authorization`, `resultsCacheTtl: 0s`), fail-closed against `configurations` and `users` DynamoDB tables.
 - `ksef`, `ksefSync`: `1024 MB`, `5 min` timeout — KSeF v2 API sync, XAdES XML signing, XML parsing, and PDF generation; granted access to `KsefSecretsKey` (KMS) and `/esn-poland-finances/<stage>/ksef/*` SSM parameters.
 - `accountingDocuments`: `512 MB`, `60s` timeout — granted AWS Textract permissions (`DetectDocumentText`, `StartDocumentTextDetection`, `GetDocumentTextDetection`).
 - `cleanupOrphanMedia`: `512 MB`, `2 min` timeout — weekly Sunday `01:00 UTC` (~`02:00 CET` / `03:00 CEST`) sweep that removes unreferenced stage objects (`documents/`, `receipts/`, `ocr-cache/`) older than 24h after scanning all DynamoDB reference tables.
 
-All other Lambdas are explicitly denied access to KSeF SSM parameters via an inline `DenyKsefSsmAccess` IAM policy.
+All other Lambdas are explicitly denied access to KSeF SSM parameters via an inline `DenyKsefSsmAccess` IAM policy. API and background Lambdas that mutate state or handle system events hold append-only `dynamodb:PutItem` access to `audit_logs`, while SES email-sending permissions are scoped to `requests`, `configurations`, `users`, and `financialSubledgers` (covering request notifications, verification emails, and section overdue reminders).
 
-### Public vs. Authenticated Routes
-- **Unauthenticated**: `GET /configurations` (startup theme/app settings), `GET/POST /login` (OAuth2/OIDC + guest token exchange), `GET /contributors`.
-- **Authenticated (`HttpAuthorizer`)**: `PUT/PATCH /configurations` and all endpoints for `/requests`, `/users`, `/media`, `/budgets`, `/accounting-documents`, `/document-inbox`, `/cashflow-transactions`, `/fiscal-reports`, `/financial-subledgers`, `/ksef/*`.
+### Public vs. Authenticated Routes & CORS
+- **Unauthenticated**: `GET /configurations` (startup theme/app settings; restricted presets redacted), `GET/POST /login` (OAuth2/OIDC + guest token exchange, throttled at 10 req/s with burst 20 for `GET`, and 5 req/s with burst 15 for `POST`), `GET /contributors`.
+- **Authenticated (`HttpAuthorizer`)**: `PUT/PATCH /configurations` and all endpoints for `/requests`, `/users`, `/media`, `/budgets`, `/accounting-documents`, `/document-inbox`, `/cashflow-transactions`, `/fiscal-reports`, `/financial-subledgers`, `/ksef/*`, and `/logs` (`/logs`, `/logs/export`).
+- **Stage-Scoped CORS**: `prod` restricts API Gateway CORS origins strictly to production domains (`finances.esn-poland.link`, `finances.esn.pl`); `dev` additionally permits `dev.finances.esn-poland.link`, `http://localhost:8100`, and `http://localhost:4200`.
 
 ---
 
@@ -82,12 +83,18 @@ All other Lambdas are explicitly denied access to KSeF SSM parameters via an inl
 | `annual_budgets` | `year` (N) | — | Annual budgets, opening balances, amendment history, active draft |
 | `accounting_documents` | `id` (S) | `byYear`, `byKsefNumber` | Cost/revenue/commission documents, KSeF metadata, code allocations, relations |
 | `document_inbox` | `id` (S) | — | Global Document Inbox staging queue for PDF/image uploads, OCR draft fields, confidence metadata, and review status |
-| `cashflow_transactions` | `id` (S) | `byYear` | Imported PLN/EUR bank transactions, settlements, direct budget coding |
+| `cashflow_transactions` | `id` (S) | `byYear` | Imported PLN/EUR bank transactions (`BANK`) and Cash Desk petty cash entries (`CASH`: `KP`/`KW`), settlements, direct budget coding |
 | `fiscal_reports` | `id` (S) | `byYear` | Monthly/daily fiscal cash register reports |
-| `financial_subledgers` | `id` (S) | `byYearType`, `bySubledgerType` | Sub-budgets/meetings, advances, delegations, section sub-accounts, section profiles, internal transfers, term deposits, compensations, KSeF sync state |
-| `audit_logs` | `PK` (S), `SK` (S) | `byCategory`, `byEntity`, TTL: `expiresAt` | Append-only audit, security, and system logs |
+| `financial_subledgers` | `id` (S) | `byYearType`, `bySubledgerType` | Sub-budgets/meetings, grants, advances, delegations, section sub-accounts, section profiles, internal transfers, term deposits, compensations, KSeF sync state, and execution caches |
+| `audit_logs` | `PK` (S), `SK` (S) | `byCategory`, `byEntity`, TTL: `expiresAt` | Append-only audit (default 730d TTL), security (90d TTL), and system (90d TTL) logs |
 
-*(Full table names follow `<project>-<stage>-<table>`. On `prod`, all 12 tables enforce `deletionProtection: true`, `RemovalPolicy.RETAIN`, and automated AWS Backup snapshots stored in `esn-poland-finances-prod-ddb-vault` without Vault Lock (all schedules in UTC): weekly Sun `02:00 UTC` retained for 35 days, monthly 1st `03:00 UTC` retained for 365 days, and yearly Jan 1st `04:00 UTC` moved to cold storage after 90 days and retained for 1825 days / 5 years. Failure/expiry alerts are published to SNS topic `BackupAlertsTopic` (`esn-poland-finances-prod-backup-alerts`).)*
+*(Full table names follow `<project>-<stage>-<table>`.)*
+
+On `prod`, all DynamoDB tables enforce `deletionProtection: true`, `RemovalPolicy.RETAIN`, and automated AWS Backup snapshots stored in `esn-poland-finances-prod-ddb-vault` (without Vault Lock; schedules run in UTC):
+- **Weekly**: Sundays `02:00 UTC`, retained for 35 days.
+- **Monthly**: 1st of each month `03:00 UTC`, retained for 365 days.
+- **Yearly**: 1 January `04:00 UTC`, transitioned to cold storage after 90 days and retained for 1825 days (5 years).
+- **Alerts**: Backup/restore job failures and expiries publish to SNS topic `esn-poland-finances-prod-backup-alerts` (`BackupAlertsTopic`).
 
 ### Amazon S3 (`esn-poland-finances-media`)
 - **Public via CloudFront OAI (`media.finances.esn-poland.link`)**: `images/*`, `assets/*` (SES `.hbs` templates deployed from `back-end/assets/`), `avatars/*`, `public-documents/*`.
@@ -138,4 +145,4 @@ sequenceDiagram
 1. **Mutation / Deletion Diff Cleanup**: Deleting or editing records with attachments in `accountingDocuments`, `documentInbox` (`DELETE /document-inbox/{id}?deleteAttachment=true`), `financialSubledgers` (delegations, compensations, monthly `reconciliation` statements), `fiscalReports`, `requests`, or `configurations` (`closedYears`) computes removed/replaced S3 keys via `cleanupRemovedAttachmentsFromS3` and deletes unreferenced private files plus their `ocr-cache/` JSON files.
 2. **Unsaved Form Session Cleanup (`DELETE /media?s3Key=...`)**: Front-end editors (`SessionUploadTracker`) delete newly uploaded, unpersisted keys when removed before saving, on modal/drawer dismissal, or via `keepalive` fetch on `pagehide` (preserving local request drafts in `localStorage`).
 3. **Weekly Scheduled Orphan Sweep (`cleanupOrphanMedia`)**: Runs every Sunday at `01:00 UTC` (~`02:00 CET` / `03:00 CEST`) across `documents/<stage>/`, `receipts/<stage>/`, and `ocr-cache/` for objects older than `24h`.
-4. **Reference Guard & Fail-Safe**: Before any `s3:DeleteObject`, `attachmentCleanup.ts` checks all 6 DynamoDB tables (`accounting_documents` including `ksefXmlS3Key`, `document_inbox`, `financial_requests`, `financial_subledgers`, `fiscal_reports`, and all URLs/paths inside `configurations`, including `Konfiguracja > Zasoby`). If any reference table scan fails, cleanup aborts without deleting objects. Public CDN prefixes (`public-documents/`, `images/`, `avatars/`, `assets/`) are intentionally excluded from the sweep.
+4. **Reference Guard & Fail-Safe**: Before any `s3:DeleteObject`, `attachmentCleanup.ts` checks all 6 DynamoDB tables (`accounting_documents` including `ksefXmlS3Key`, `document_inbox`, `financial_requests`, `financial_subledgers`, `fiscal_reports`, and all URLs/paths inside `configurations`, including **Configurations > Resources**). If any reference table scan fails, cleanup aborts without deleting objects. Public CDN prefixes (`public-documents/`, `images/`, `avatars/`, `assets/`) are intentionally excluded from the sweep.

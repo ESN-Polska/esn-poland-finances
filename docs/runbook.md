@@ -21,21 +21,19 @@ This runbook covers local development, testing, deployment, required AWS secrets
 cd back-end
 npm ci
 npm run compile           # TypeScript build check
-npm test                  # Bundles and runs all backend unit/domain/security regression test suites via esbuild + node --test
+npm test                  # Bundles and runs all backend test suites via esbuild + node --test
 npm run validate:swagger  # Validates back-end/swagger.yaml OpenAPI schema
 npm run typecheck         # TypeScript --noEmit check (including test/**/*.ts)
 npm run lint              # Runs typecheck, validate:swagger, and static lint checks
 ```
 
-Current test suites in `back-end/test/` include:
+Test suites live in [`back-end/test/`](../back-end/test/) and are wired in [`back-end/package.json`](../back-end/package.json) across five areas:
 
-- `ksef.test.ts` — KSeF XML parsing, XAdES, sync logic
-- `fxBudgetExecution.test.ts` — NBP FX & budget execution math
-- `financesSync.test.ts` — Document/transaction reconciliation & cascade sync
-- `sesRenderedTemplateParser.test.ts` & `requestEmailLanguage.test.ts` — Email rendering & bilingual threading
-- `documentOcr.test.ts` — Textract OCR token caching, field parsing, and S3 attachment cleanup / orphan sweep invariants
-- `securityAudit.test.ts`, `auditRegressions.test.ts`, `roleSecurityHardening.test.ts` — Auth/RBAC, guest tokens, portal isolation, and state-machine security regression invariants
-- `portalTabAccess.test.ts`, `notificationEmailVerification.test.ts`, `userBankAccounts.test.ts`, `autoMatchAndFilters.test.ts`, `draftRemovedPrevYearLines.test.ts`, `cashflowXlsxExport.test.ts`, `budgetSameCodeRevExp.test.ts`, `codeLinks.test.ts`, `sectionOverdueDocs.test.ts`, `documentScanner.test.ts` — Domain, portal, and export suites
+- **KSeF, FX & Budget Execution**: `ksef.test.ts`, `fxBudgetExecution.test.ts`, `budgetSameCodeRevExp.test.ts`, `draftRemovedPrevYearLines.test.ts`, `multiYearSectionsAndRollover.test.ts`
+- **Reconciliation, Cash Desk, Grants & Sub-Ledgers**: `financesSync.test.ts`, `cashDeskAndBalance.test.ts`, `grants.test.ts`, `advanceSettlement.test.ts`, `delegationAdvanceLink.test.ts`, `delegationOwnerAccess.test.ts`, `codeLinks.test.ts`, `sectionOverdueDocs.test.ts`, `autoMatchAndFilters.test.ts`
+- **Documents, OCR & Exports**: `documentOcr.test.ts`, `documentScanner.test.ts`, `cashflowXlsxExport.test.ts`, `documentsZipExport.test.ts`, `advanceSummaryPdf.test.ts`
+- **Security, RBAC, Auth & Handlers**: `securityAudit.test.ts`, `auditRegressions.test.ts`, `roleSecurityHardening.test.ts`, `portalTabAccess.test.ts`, `userBankAccounts.test.ts`, `auditLogs.test.ts`, and `handlers.*.test.ts`
+- **Email & Templates**: `sesRenderedTemplateParser.test.ts`, `requestEmailLanguage.test.ts`, `notificationEmailVerification.test.ts`, `sesEmailLogger.test.ts`
 
 ### Front-End (`front-end/`)
 
@@ -229,14 +227,20 @@ Replace `Fn_ksefSync` with any handler name from `apiResources` in [`main.ts`](.
    - In addition to automated AWS backups, download the yearly `cashflow_<year>.xlsx` and documents ZIP archive with **`includeKsefXml` checked** and store them outside AWS (e.g., Board/Audit archival storage).
    - AWS Backup covers DynamoDB tables only (including `financial_requests` and `configurations`), and S3 versioning protects attachments for 180 days on `prod`. **SSM Parameter Store secrets** (JWT secret, OAuth2 credentials, KSeF certificate and private key) are not covered by AWS Backup — keep an encrypted offline backup of the KSeF certificate/key with IT / Treasurer.
 
+### Audit Logs & Retention (`audit_logs`)
+
+- All critical mutations, auth/session actions, KSeF syncs, OCR jobs, SES sends, and cleanup sweeps record entries in `audit_logs` (`MONTH#YYYY-MM` partitions).
+- Retention periods are configurable in **Configurations > Logs** (`logsConfig`): defaults are **730 days** (`auditRetentionDays`), **90 days** (`securityRetentionDays`), and **90 days** (`systemRetentionDays`), enforced automatically via DynamoDB TTL (`expiresAt`).
+- Users with `configurations.logs` (`AppPermission.CONFIGURATIONS.LOGS`) can query `GET /logs` and export CSV batches via `GET /logs/export`.
+
 ### Emergency Application Lock & Session Revocation
 
 - Administrators can enable `appLocked` in `Configurations` (via the Admin UI).
-- `Fn_auth` runs with `resultsCacheTtl = 0s` (no authorizer cache), so `appLocked`, `blockedUserIds` (matched strictly by immutable OIDC `sub` / `userId`), revoked guest invitations, and role changes take effect immediately.
+- `Fn_auth` runs with `resultsCacheTtl = 0s` (no authoriser cache), so `appLocked`, `blockedUserIds` (matched strictly by immutable OIDC `sub` / `userId`), revoked guest invitations, and role changes take effect immediately.
 - Active JWTs expire after **24 hours** and can be revoked immediately for any user — including Administrators — via `PATCH /users/{userId}` with `{ "action": "REVOKE_SESSIONS" }`, which updates `tokensValidAfter` in DynamoDB.
 
 ---
 
 ## 6. Handover Checklist
 
-For Board, Treasurer, Audit Commission, and IT Coordinator transitions, use the dedicated [Handover Checklist](handover-checklist.md).
+For Board, Treasurer, Audit Commission, and IT responsible transitions, use the dedicated [Handover Checklist](handover-checklist.md).
