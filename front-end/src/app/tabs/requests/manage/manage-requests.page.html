@@ -228,8 +228,8 @@
           </ion-select>
         </div>
 
-        <!-- Source of Funding Filter (hidden when no presets exist in configuration) -->
-        <div class="dropdownGroup" *ngIf="fundingPresetEntries.length > 0">
+        <!-- Source of Funding Filter (only shows sources actually present in current filtered pool) -->
+        <div class="dropdownGroup" *ngIf="visibleFundingPresetEntries.length > 0 || hasOtherFundingOption || selectedFundingSource !== 'ALL'">
           <span class="dropdownLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}</span>
           <ion-select
             interface="popover"
@@ -239,10 +239,10 @@
             [disabled]="isLoading"
           >
             <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
-            <ion-select-option *ngFor="let item of fundingPresetEntries" [value]="item.id">
+            <ion-select-option *ngFor="let item of visibleFundingPresetEntries" [value]="item.id">
               {{ getFundingPresetDisplay(item) }}
             </ion-select-option>
-            <ion-select-option [value]="FUNDING_OTHER_FILTER">
+            <ion-select-option *ngIf="hasOtherFundingOption" [value]="FUNDING_OTHER_FILTER">
               {{ 'REQUESTS.MANAGE_PANEL.FUNDING_OTHER' | translate }}
             </ion-select-option>
           </ion-select>
@@ -347,6 +347,9 @@
                 <ion-icon name="person-outline"></ion-icon>
                 {{ 'CONFIGURATIONS.GUEST_BADGE' | translate }}
               </span>
+              <span class="correctedRequestChip" *ngIf="req.delegationCorrected">
+                {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+              </span>
             </td>
 
             <!-- Created On -->
@@ -405,6 +408,9 @@
                 </div>
               </ng-container>
               <ng-template #singleAmount>
+                <div class="origCrossedSmall" *ngIf="req.hasDelegationAmountCorrection()">
+                  {{ req.delegationTotalAmount | number:'1.2-2' }} PLN
+                </div>
                 <strong>{{ req.totalGrossAmount | number:'1.2-2' }}</strong>
                 <small>{{ req.currency }}</small>
               </ng-template>
@@ -412,9 +418,18 @@
 
             <!-- Status -->
             <td class="statusCell">
-              <span class="statusBadge" [ngClass]="'status-' + req.status.toLowerCase()">
-                {{ ('REQUESTS.STATUSES.' + req.status) | translate }}
-              </span>
+              <div class="statusStack">
+                <span class="statusBadge" [ngClass]="'status-' + req.status.toLowerCase()">
+                  {{ ('REQUESTS.STATUSES.' + req.status) | translate }}
+                </span>
+                <span
+                  class="correctedRequestChip"
+                  *ngIf="req.delegationCorrected"
+                  [title]="req.delegationCorrectedAt ? ('REQUESTS.DELEGATION_CORRECTION.BADGE_DATE' | translate:{ date: (req.delegationCorrectedAt | appDate) }) : ''"
+                >
+                  {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+                </span>
+              </div>
             </td>
           </tr>
         </tbody>
@@ -468,6 +483,9 @@
                 <ion-icon name="person-outline"></ion-icon>
                 {{ 'CONFIGURATIONS.GUEST_BADGE' | translate }}
               </span>
+              <span class="correctedRequestChip" *ngIf="req.delegationCorrected">
+                {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+              </span>
             </div>
             <span class="statusBadge" [ngClass]="'status-' + req.status.toLowerCase()">
               {{ ('REQUESTS.STATUSES.' + req.status) | translate }}
@@ -496,7 +514,12 @@
           <div class="cardBottom">
             <div class="amountContainer">
               <span class="amountLabel">{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}:</span>
-              <span class="amountNumber" *ngIf="!req.isMixedCurrency()">{{ req.totalGrossAmount | number:'1.2-2' }} {{ req.currency }}</span>
+              <span class="amountNumber" *ngIf="!req.isMixedCurrency()">
+                <span class="origCrossedSmall inlineOrigCrossed" *ngIf="req.hasDelegationAmountCorrection()">
+                  {{ req.delegationTotalAmount | number:'1.2-2' }} PLN
+                </span>
+                {{ req.totalGrossAmount | number:'1.2-2' }} {{ req.currency }}
+              </span>
               <span class="amountNumber mixedAmountTag" *ngIf="req.isMixedCurrency()">
                 <span>{{ req.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
                 <span class="dividerDot">·</span>

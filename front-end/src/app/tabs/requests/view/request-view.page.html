@@ -144,6 +144,9 @@
         <div class="amount-hero">
           <span class="amount-label">{{ 'REQUESTS.TOTAL_GROSS' | translate }}</span>
           <ng-container *ngIf="!request.isMixedCurrency()">
+            <span class="corrected-orig-val" *ngIf="request.hasDelegationAmountCorrection()">
+              {{ request.delegationTotalAmount | number:'1.2-2' }} PLN
+            </span>
             <span class="amount-value">{{ request.totalGrossAmount | number:'1.2-2' }} {{ request.currency }}</span>
             <span class="vat-sub">
               VAT: {{ request.totalVatAmount | number:'1.2-2' }} {{ request.currency }}<br>
@@ -420,11 +423,33 @@
         <div class="section-card" *ngIf="request.requestType === 'DELEGATION_SETTLEMENT'">
           <div class="section-header">
             <h3>{{ 'REQUESTS.DELEGATION_DETAILS' | translate }}</h3>
+            <span
+              class="corrected-chip"
+              *ngIf="request.delegationCorrected"
+              [title]="request.delegationCorrectedAt ? ('REQUESTS.DELEGATION_CORRECTION.BADGE_DATE' | translate:{ date: (request.delegationCorrectedAt | appDate) }) : ''"
+            >
+              {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+            </span>
           </div>
           <div class="info-grid">
-            <div class="info-cell">
+            <div class="info-cell full-width">
               <span class="cell-lbl">{{ 'REQUESTS.DELEGATION_TOTAL_SETTLEMENT' | translate }}</span>
-              <span class="cell-val font-semibold">{{ (request.delegationTotalAmount ?? request.totalGrossAmount) | number:'1.2-2' }} PLN</span>
+              <div class="corrected-amount-row">
+                <span class="corrected-orig-val" *ngIf="request.hasDelegationAmountCorrection()">
+                  {{ request.delegationTotalAmount | number:'1.2-2' }} PLN
+                </span>
+                <span class="corrected-arrow" *ngIf="request.hasDelegationAmountCorrection()">→</span>
+                <span class="cell-val font-semibold">{{ request.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
+              </div>
+            </div>
+            <div class="info-cell full-width" *ngIf="request.delegationCorrected && (request.delegationCorrectionNote || request.delegationCorrectedAt)">
+              <div class="delegation-correction-banner">
+                <ion-icon name="information-circle-outline"></ion-icon>
+                <div class="correction-banner-body">
+                  <strong>{{ 'REQUESTS.DELEGATION_CORRECTION.BANNER_TITLE' | translate }}: </strong>
+                  <span>{{ request.delegationCorrectionNote || ('REQUESTS.DELEGATION_CORRECTION.AMOUNT_UPDATED_ONLY' | translate) }}</span>
+                </div>
+              </div>
             </div>
             <div class="info-cell full-width" *ngIf="request.delegationFormAttachment">
               <span class="cell-lbl">{{ 'REQUESTS.DELEGATION_SIGNED_FORM' | translate }}</span>

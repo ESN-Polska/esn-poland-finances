@@ -481,6 +481,13 @@
             <span class="requestTypeBadge">
               {{ ('REQUESTS.TYPES.' + req.requestType) | translate }}
             </span>
+            <span
+              class="correctedRequestBadge"
+              *ngIf="req.delegationCorrected"
+              [title]="req.delegationCorrectedAt ? ('REQUESTS.DELEGATION_CORRECTION.BADGE_DATE' | translate:{ date: (req.delegationCorrectedAt | appDate) }) : ''"
+            >
+              {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+            </span>
             <span class="docCountBadge" *ngIf="req.documents && req.documents.length > 0">
               {{ req.documents.length }} {{ 'REQUESTS.DOCUMENTS_COUNT' | translate }}
             </span>
@@ -501,6 +508,18 @@
           <div class="bannerText">
             <strong>{{ (req.status === 'REJECTED' ? 'REQUESTS.REJECTION_REASON' : 'REQUESTS.REVIEWER_REMARKS') | translate }}: </strong>
             <span>{{ req.adminRemarks }}</span>
+          </div>
+        </div>
+
+        <!-- Delegation correction banner (on request card only) -->
+        <div
+          class="changesBanner correctedBanner"
+          *ngIf="req.delegationCorrected && req.delegationCorrectionNote"
+        >
+          <ion-icon name="information-circle-outline"></ion-icon>
+          <div class="bannerText">
+            <strong>{{ 'REQUESTS.DELEGATION_CORRECTION.BANNER_TITLE' | translate }}: </strong>
+            <span>{{ req.delegationCorrectionNote }}</span>
           </div>
         </div>
 
@@ -525,6 +544,9 @@
           <div class="amountContainer">
             <span class="amountLabel">{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}:</span>
             <span class="amountNumber" *ngIf="!req.isMixedCurrency()">
+              <span class="origCrossedAmount" *ngIf="req.hasDelegationAmountCorrection()">
+                {{ req.delegationTotalAmount | financeNumber:{ currency: 'PLN' } }}
+              </span>
               {{ req.totalGrossAmount | financeNumber:{ currency: req.currency || 'PLN' } }}
             </span>
             <span class="amountNumber mixedAmountTag" *ngIf="req.isMixedCurrency()">
