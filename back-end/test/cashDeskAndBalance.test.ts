@@ -748,7 +748,16 @@ test('Cash Desk generators (KP/KW, RK, Protocol 31.12) & ZIP plan adhere to styl
     direction: 'INFLOW',
     partyName: 'Anna Nowak',
     transferTitle: 'Zwrot niewykorzystanej zaliczki',
-    issuedByName: 'Jan Skarbnik'
+    issuedByName: 'Jan Skarbnik',
+    settlements: [
+      {
+        targetType: 'ADVANCE',
+        targetId: 'adv-1',
+        targetLabel: 'Zaliczka ZAL/1/2026',
+        amount: 450,
+        currency: 'PLN'
+      }
+    ]
   });
 
   const voucherHtml = buildCashVoucherPdfHtml({
@@ -764,8 +773,21 @@ test('Cash Desk generators (KP/KW, RK, Protocol 31.12) & ZIP plan adhere to styl
   assert.match(voucherHtml, /<div class="subtitle">Związek stowarzyszeń ESN Polska \(NIP: 118-222-92-16\)<\/div>/);
   assert.match(voucherHtml, /class="fallback-footer-right">Stopka Kasy PL<\/span>/);
   assert.match(voucherHtml, /var forceOrgFooter = true;/);
+  assert.match(voucherHtml, /<div><span class="voucher-lbl">Za co:<\/span> Zwrot niewykorzystanej zaliczki<\/div>/);
   assert.doesNotMatch(voucherHtml, /Winien|Ma konto|\.{5,}/);
   assert.equal((voucherHtml.match(/<div class="voucher-grid">/g) || []).length, 1);
+
+  const kpVoucherXlsx = await generateCashVoucherXlsxBuffer({ tx: kp, isEn: false });
+  const kpWb = new ExcelJS.Workbook();
+  await kpWb.xlsx.load(Buffer.from(kpVoucherXlsx.buffer) as any);
+  const kpWs = kpWb.worksheets[0];
+  let xlsxForValue = '';
+  kpWs.eachRow((row) => {
+    if (row.getCell(1).value === 'Za co') {
+      xlsxForValue = String(row.getCell(2).value ?? '');
+    }
+  });
+  assert.equal(xlsxForValue, 'Zwrot niewykorzystanej zaliczki');
 
   // Unified budget PDF footer uses exportFooterOrganisationName & exportPdfFooterMode while keeping budgetOrganisationName in title
   setDefaultExportPdfFooterMode('ORGANISATION_NAME');
