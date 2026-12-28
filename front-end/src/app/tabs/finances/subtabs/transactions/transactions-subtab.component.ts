@@ -369,10 +369,14 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   getSettlementPillLabel(s: TransactionSettlement): string {
     const full = this.getSettlementLabel(s);
     if (s.targetType === 'BANK_TRANSACTION') {
+      const cashOpMatch = full.match(/\b(KP|KW)\s*(\d+\/\d{4})\b/i);
+      if (cashOpMatch) return `${cashOpMatch[1].toUpperCase()} ${cashOpMatch[2]}`;
       const ddmmyyyy = full.match(/\b(\d{2}\.\d{2}\.\d{4})\b/);
       if (ddmmyyyy) return ddmmyyyy[1];
       const iso = full.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
       if (iso) return `${iso[3]}.${iso[2]}.${iso[1]}`;
+      const beforeBullet = full.split(/\s+•\s+/)[0]?.trim();
+      if (beforeBullet) return beforeBullet;
     }
     return full;
   }

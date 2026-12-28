@@ -1,6 +1,6 @@
 {
   "name": "esn-poland-finances",
-  "version": "1.12.4",
+  "version": "1.12.5",
   "description": "ESN Poland Finances app",
   "scripts": {
     "ng": "ng",
