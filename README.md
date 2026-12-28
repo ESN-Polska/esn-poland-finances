@@ -4,26 +4,19 @@
 
 It streamlines federation and section budgeting, budget control, reimbursement and advance requests, invoice and cost document tracking, bank cashflow matching, internal financial reporting, and Polish National e-Invoicing System (**KSeF**) integration behind a single serverless web application.
 
-## Key Features
-
-- **Budgets & Execution**: Annual federation and section budgets, amendments, multi-currency support with NBP exchange rates, and real-time execution tracking (`My Budget`, `My Section`).
-- **Financial Requests**: Reimbursement, advance, and settlement workflows with status stepper, review & approval queues, comments, private attachments, and bilingual (EN/PL) email notifications.
-- **Budget Control, Documents & KSeF**: Cost and invoice document tracking with AWS Textract OCR parsing, KSeF v2 integration (XAdES authentication, XML invoice parsing, PDF rendering, scheduled sync), cashflow transaction matching & bank statement imports, financial reports, and internal cost tracking (events, meetings, section profiles).
-- **Access Control & Security**: ESN Accounts OAuth2/OIDC SSO, guest invitations, granular RBAC & OAuth role mappings, role preview/impersonation, application lock, and private S3 attachments served via short-lived signed URLs.
-- **Governance & Administration**: Versioned financial rules, configurable email templates, custom appearance/accent settings, access statistics, and automated GitHub contributors tracking.
-
 ## Tech Stack & Repository Structure
 
-- `front-end/` — Angular 16 + Ionic 7 + Capacitor 5 SPA (`@ngx-translate/core`, `@idea-ionic/common`, `pdfjs-dist`), deployed to Amazon S3 + CloudFront.
-- `back-end/` — Serverless AWS CDK (TypeScript) backend running on Node.js 22 AWS Lambda (`idea-aws`, `idea-toolbox`), API Gateway v2 HTTP API, Amazon DynamoDB, Amazon S3, Amazon SES, Amazon SNS, Amazon Textract, and EventBridge.
+- `front-end/` — Angular 16 + Ionic 7 + Capacitor 5 SPA (`@ngx-translate/core`, `@idea-ionic/common`, `exceljs`, `pdf-lib`, `pdfjs-dist`), deployed to Amazon S3 + CloudFront.
+- `back-end/` — Serverless AWS CDK (TypeScript) backend running on Node.js 22 AWS Lambda (`idea-aws`, `idea-toolbox`), API Gateway v2 HTTP API, Amazon DynamoDB (with AWS Backup on `prod`), Amazon S3, Amazon SES, Amazon SNS, Amazon Textract, and EventBridge.
 
 ## Documentation
 
-- [System Architecture](docs/architecture.md) — AWS CDK stacks, compute/storage layers, and auth/OCR flows.
-- [Domain Model & Accounting Rules](docs/domain-model.md) — Budgets, sub-ledgers, requests, KSeF/bank reconciliation, and integrity guards.
-- [Operations & Developer Runbook](docs/runbook.md) — Local setup, tests, SSM secrets, deployments, and troubleshooting.
-- [Handover Checklist](docs/handover-checklist.md) — Transition checklist for outgoing and incoming Boards, Treasurers, Audit Commissions, and IT responsibles.
-- [OpenAPI Specification](back-end/swagger.yaml) — HTTP API endpoint contracts (`npm run validate:swagger` inside `back-end/`).
+- [Key Features](docs/features.md) — Key features overview.
+- [System Architecture](docs/architecture.md) — AWS infrastructure and main system flows.
+- [Domain Model & Accounting Rules](docs/domain-model.md) — Data model and accounting rules.
+- [Operations & Developer Runbook](docs/runbook.md) — Local setup, deployment, backups, and operations.
+- [Handover Checklist](docs/handover-checklist.md) — Board and IT handover checklist.
+- [OpenAPI Specification](back-end/swagger.yaml) — HTTP API specification.
 
 ## Relationship to ESN Assembly
 

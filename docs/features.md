@@ -1,0 +1,9 @@
+# Key Features
+
+**ESN Poland Finances** consolidates federation and section budgeting, financial requests, document & e-invoice processing, bank and cash ledger reconciliation, and governance into a single platform.
+
+- **Budgets & Execution**: Annual federation and section budgets, amendments with prior-year line tracking, multi-currency NBP exchange rates, prior-year rollover & opening balance management, statutory XLSX/PDF exports, and real-time portals (`My Budget`, `My Section`).
+- **Financial Requests**: Reimbursement, advance, and delegation settlement workflows with status stepper, role-scoped field presets, saved bank accounts, review queues, Erste Bank `.txt` payout export, private attachments, bilingual (EN/PL) threaded email notifications, and owner views (`My Advances`, `My Delegations`).
+- **Budget Control, Documents, Cash Desk & KSeF**: Cost and revenue document tracking, **Document Inbox** OCR staging & duplicate detection, **KSeF v2** integration (XAdES authentication, XML parsing, PDF rendering, scheduled sync), bank CSV import & matching, **Cash Desk (`KP`/`KW`)** petty cash ledger & count protocols, **Grants** execution & reporting ZIP packages, fiscal register reports, compensations, internal transfers, term deposits, and section overdue reminders.
+- **Access Control & Security**: ESN Accounts OAuth2/OIDC SSO, guest invitations, granular module-scoped RBAC (including read-only auditor enforcement) & OAuth role mappings, per-user session revocation, emergency application lock, and private S3 attachments via short-lived signed URLs with automated orphan cleanup.
+- **Governance & Administration**: Configurations Overview Hub, versioned financial rules, customisable email templates, export branding settings, append-only audit log trail, closed-year frozen audit archives, custom appearance/accent settings, access statistics, and automated GitHub contributors tracking.
