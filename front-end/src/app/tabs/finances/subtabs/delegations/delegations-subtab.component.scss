@@ -225,6 +225,8 @@
         background: var(--ion-color-step-50, #f8fafc);
         border: 1px solid var(--ion-color-step-200, #cbd5e1);
         border-radius: 8px;
+        --border-radius: 8px;
+        overflow: hidden;
         font-size: 0.86rem;
         font-weight: 500;
         color: var(--ion-color-step-900, #0f172a);

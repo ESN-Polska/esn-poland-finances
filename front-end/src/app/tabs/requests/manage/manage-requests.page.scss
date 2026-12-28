@@ -420,6 +420,8 @@
         background: var(--bg-body, #f8fafc);
         border: 1px solid var(--border-color, #e2e8f0);
         border-radius: 8px;
+        --border-radius: 8px;
+        overflow: hidden;
         font-size: 0.9rem;
         font-weight: 500;
         color: var(--text-dark);
@@ -439,7 +441,6 @@
         box-sizing: border-box;
         outline: none !important;
         box-shadow: none !important;
-        --border-color: transparent !important;
         --border-width: 0px !important;
         --highlight-color: transparent !important;
         --highlight-color-focused: transparent !important;
