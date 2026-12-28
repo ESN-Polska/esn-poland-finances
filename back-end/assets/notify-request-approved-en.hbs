@@ -74,20 +74,8 @@
       .content {
         padding: 32px 28px 28px 28px;
       }
-      .status-pill {
-        display: inline-block;
-        font-size: 11px;
-        font-weight: 700;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-        padding: 4px 12px;
-        border-radius: 20px;
-        background-color: #dcfce7;
-        color: #15803d;
-        border: 1px solid #86efac;
-      }
       .page-title {
-        margin: 12px 0 6px 0;
+        margin: 0 0 6px 0;
         font-size: 21px;
         font-weight: 700;
         color: #0f172a;
@@ -162,6 +150,31 @@
         letter-spacing: 0.04em;
         margin-bottom: 6px;
         color: #15803d;
+      }
+      .correction-box {
+        border-radius: 10px;
+        padding: 16px 18px;
+        margin: 20px 0;
+        font-size: 13.5px;
+        line-height: 1.5;
+        background-color: #f0f9ff;
+        border: 1px solid #7dd3fc;
+        color: #0c4a6e;
+      }
+      .correction-title {
+        font-weight: 700;
+        font-size: 13px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        margin-bottom: 6px;
+        color: #0369a1;
+      }
+      .orig-amount {
+        color: #64748b;
+        text-decoration: line-through;
+        font-weight: 500;
+        font-size: 12.5px;
+        margin-right: 4px;
       }
       .btn-container {
         text-align: center;
@@ -245,7 +258,6 @@
       <div class="accent-stripe"></div>
 
       <div class="content">
-        <span class="status-pill">Approved</span>
         <h1 class="page-title">Financial Request Approved</h1>
 
         <div class="greeting">Hello {{user}},</div>
@@ -255,6 +267,13 @@
         <div class="callout-box">
           <div class="callout-title">Comment:</div>
           {{message}}
+        </div>
+        {{/if}}
+
+        {{#if hasDelegationCorrection}}
+        <div class="correction-box">
+          <div class="correction-title">Correction:</div>
+          {{correctionNote}}
         </div>
         {{/if}}
 
@@ -270,7 +289,7 @@
             </tr>
             <tr>
               <td class="details-label">Approved Amount:</td>
-              <td class="details-value">{{detail}}</td>
+              <td class="details-value">{{#if originalDetail}}<span class="orig-amount">{{originalDetail}}</span> {{/if}}{{detail}}</td>
             </tr>
           </table>
         </div>
