@@ -93,6 +93,8 @@
       contextType="subledger"
       [contextId]="desktopActiveDelegation?.id"
       [invoiceLabel]="desktopActiveDelegation?.sequenceNumber || desktopActiveDelegation?.recipientName || ''"
+      [emptyDesc]="'FINANCES.DELEGATIONS.PREVIEW_EMPTY_DESC' | translate"
+      [uploadButtonLabel]="'FINANCES.DELEGATIONS.UPLOAD_FILE_BTN' | translate"
       [canEdit]="canEdit && !isArchived"
       [activeTargetLabel]="drawerEditorRef?.activeOcrFieldLabel || ''"
       [activeTargetKind]="drawerEditorRef?.activeOcrFieldKind || null"
