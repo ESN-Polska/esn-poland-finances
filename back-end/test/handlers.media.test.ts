@@ -232,26 +232,65 @@ test('GET /media blocks foreign DRAFT ([NEW-18]), matches ownership strictly by 
   }
 });
 
-test('POST / DELETE /media blocks isAuditorOnly and enforces owner tag', async () => {
+test('POST / DELETE /media allows own private attachments for isAuditorOnly while blocking public media and foreign deletes', async () => {
   const env = createMockAwsEnvironment();
   try {
     seedMediaFixture(env);
     const userTag = getUserUploadOwnerTag('regular-user');
+    const auditorTag = getUserUploadOwnerTag('auditor-1');
     const otherTag = getUserUploadOwnerTag('other-user');
 
-    // 1. Auditor-only blocked on POST and DELETE (403)
-    const auditorPost = await invokeHttpHandler(
+    // 1. Auditor-only CAN upload private document attachments for their own requests/advances, scoped to their own tag
+    const auditorDocPost = await invokeHttpHandler(
       mediaHandler,
       makeV2Event({
         method: 'POST',
         path: '/media',
         user: { userId: 'auditor-1' },
-        body: { type: 'document', filename: 'test.pdf', extension: 'pdf' }
+        body: { type: 'document', filename: 'wlasna_faktura.pdf', extension: 'pdf' }
       })
     );
-    assert.equal(auditorPost.statusCode, 403);
+    assert.equal(auditorDocPost.statusCode, 200);
+    assert.ok(auditorDocPost.body.key.startsWith(`documents/dev/u_${auditorTag}/`));
 
-    const auditorDelete = await invokeHttpHandler(
+    // Auditor-only CAN delete their own unreferenced private upload (e.g. when removing a file before submit)
+    env.s3Objects.set(auditorDocPost.body.key, 'pdf-bytes');
+    const auditorOwnDel = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/media',
+        queryStringParameters: { s3Key: auditorDocPost.body.key },
+        user: { userId: 'auditor-1' }
+      })
+    );
+    assert.equal(auditorOwnDel.statusCode, 200);
+    assert.ok(auditorOwnDel.body.deletedKeys.includes(auditorDocPost.body.key));
+
+    // Auditor-only stays blocked on public media (image / public_document) and foreign keys (403)
+    const auditorImgPost = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/media',
+        user: { userId: 'auditor-1' },
+        body: { type: 'image', filename: 'logo.png', extension: 'png' }
+      })
+    );
+    assert.equal(auditorImgPost.statusCode, 403);
+
+    const auditorPublicDocPost = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/media',
+        user: { userId: 'auditor-1' },
+        body: { type: 'public_document', filename: 'rules.pdf', extension: 'pdf' }
+      })
+    );
+    assert.equal(auditorPublicDocPost.statusCode, 403);
+
+    const auditorForeignDelete = await invokeHttpHandler(
       mediaHandler,
       makeV2Event({
         method: 'DELETE',
@@ -260,7 +299,7 @@ test('POST / DELETE /media blocks isAuditorOnly and enforces owner tag', async (
         user: { userId: 'auditor-1' }
       })
     );
-    assert.equal(auditorDelete.statusCode, 403);
+    assert.equal(auditorForeignDelete.statusCode, 403);
 
     // 2. Regular user POST /media { type: 'document' } gets owner-tagged S3 key
     const userPost = await invokeHttpHandler(
