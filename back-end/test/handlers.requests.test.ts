@@ -1132,3 +1132,310 @@ test('GET /requests/{id} signs otherReceipts S3 keys and getFreshAuthenticatedUs
     env.restore();
   }
 });
+
+test('POST /requests validates sourceOfFundingPresetId inherited from linked positionPresets', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-06-01T10:00:00.000Z',
+        guestAccessEnabled: true,
+        requestsConfig: {
+          maxDocumentsPerRequest: 30,
+          maxFinancialAmount: 10000000,
+          positionPresets: [
+            {
+              id: 'pos-tr',
+              label: { pl: 'Skarbnik', en: 'Treasurer' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: ['*:section-treasurer'],
+              usernames: []
+            },
+            {
+              id: 'pos-disabled',
+              label: { pl: 'Nieaktywne', en: 'Disabled' },
+              enabled: false,
+              visibility: 'RESTRICTED',
+              rolePatterns: ['*:section-active_member'],
+              usernames: []
+            }
+          ],
+          sourceOfFundingPresets: [
+            {
+              id: 'fund-via-tr',
+              label: { pl: 'Budżet skarbnika', en: 'Treasurer Budget' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: [],
+              usernames: [],
+              positionPresetIds: ['pos-tr']
+            },
+            {
+              id: 'fund-via-disabled',
+              label: { pl: 'Budżet nieaktywny', en: 'Disabled Budget' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: [],
+              usernames: [],
+              positionPresetIds: ['pos-disabled']
+            }
+          ]
+        },
+        guestInvitations: [
+          {
+            id: 'inv-pos-only',
+            guestName: 'Guest Pos',
+            guestEmail: 'gpos@example.com',
+            purpose: 'Event',
+            position: 'Skarbnik',
+            positionPresetId: 'pos-tr',
+            allowedRequestTypes: ['INVOICE_REIMBURSEMENT'],
+            status: 'ACTIVE',
+            isMultiUse: true,
+            expiresAt: '2099-01-01T00:00:00.000Z'
+          }
+        ]
+      }
+    ]);
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'tr-user',
+        email: 'tr@esn.pl',
+        roles: ['section-treasurer'],
+        extendedRoles: ['PL-WAW:section-treasurer']
+      },
+      {
+        userId: 'mem-user',
+        email: 'mem@esn.pl',
+        roles: ['section-active_member'],
+        extendedRoles: ['PL-WAW:section-active_member']
+      },
+      {
+        userId: 'guest-pos-only',
+        email: 'gpos@example.com',
+        isGuest: true,
+        guestInvitationId: 'inv-pos-only',
+        guestPositionPresetId: 'pos-tr',
+        roles: ['GUEST']
+      }
+    ]);
+
+    // Treasurer inherits fund-via-tr even when using custom position text
+    const allowed = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'tr-user', email: 'tr@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Inne stanowisko',
+          sourceOfFunding: 'Budżet skarbnika',
+          sourceOfFundingPresetId: 'fund-via-tr',
+          documents: []
+        }
+      })
+    );
+    assert.ok(allowed.statusCode === 200 || allowed.statusCode === 201);
+
+    // Regular member cannot spoof fund-via-tr (403)
+    const deniedMember = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'mem-user', email: 'mem@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Member',
+          sourceOfFunding: 'Budżet skarbnika',
+          sourceOfFundingPresetId: 'fund-via-tr',
+          documents: []
+        }
+      })
+    );
+    assert.equal(deniedMember.statusCode, 403);
+
+    // Disabled linked position denies access (403)
+    const deniedDisabled = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'mem-user', email: 'mem@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Member',
+          sourceOfFunding: 'Budżet nieaktywny',
+          sourceOfFundingPresetId: 'fund-via-disabled',
+          documents: []
+        }
+      })
+    );
+    assert.equal(deniedDisabled.statusCode, 403);
+
+    // Guest with locked pos-tr does NOT inherit RESTRICTED fund-via-tr (403)
+    const deniedGuest = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: {
+          userId: 'guest-pos-only',
+          email: 'gpos@example.com',
+          isGuest: true,
+          guestInvitationId: 'inv-pos-only',
+          guestPositionPresetId: 'pos-tr',
+          roles: ['GUEST']
+        },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Skarbnik',
+          positionPresetId: 'pos-tr',
+          sourceOfFunding: 'Budżet skarbnika',
+          sourceOfFundingPresetId: 'fund-via-tr',
+          documents: []
+        }
+      })
+    );
+    assert.equal(deniedGuest.statusCode, 403);
+  } finally {
+    env.restore();
+  }
+});
+
+test('ADVANCE_PAYMENT requires valid expectedFirstExpenseDate & expectedLastExpenseDate (ordered) on SUBMITTED while allowing DRAFT without them', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    const actor = { userId: 'adv-date-user', email: 'advdate@esn.pl' };
+
+    // Missing dates on SUBMITTED -> 400
+    const missingOnSubmit = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: actor,
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'SUBMITTED',
+          requestedAmountPLN: 200,
+          explanationAndBudget: 'Event supplies'
+        }
+      })
+    );
+    assert.equal(missingOnSubmit.statusCode, 400);
+
+    // Only last date on SUBMITTED (missing first) -> 400
+    const missingFirstOnSubmit = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: actor,
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'SUBMITTED',
+          requestedAmountPLN: 200,
+          explanationAndBudget: 'Event supplies',
+          expectedLastExpenseDate: '2027-01-20'
+        }
+      })
+    );
+    assert.equal(missingFirstOnSubmit.statusCode, 400);
+
+    // Reversed order (last < first) -> 400
+    const reversedDates = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: actor,
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'SUBMITTED',
+          requestedAmountPLN: 200,
+          explanationAndBudget: 'Event supplies',
+          expectedFirstExpenseDate: '2027-01-25',
+          expectedLastExpenseDate: '2027-01-20'
+        }
+      })
+    );
+    assert.equal(reversedDates.statusCode, 400);
+
+    // Invalid calendar date -> 400
+    const invalidDate = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: actor,
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          requestedAmountPLN: 200,
+          explanationAndBudget: 'Event supplies',
+          expectedFirstExpenseDate: '2026-02-31'
+        }
+      })
+    );
+    assert.equal(invalidDate.statusCode, 400);
+
+    // DRAFT without dates -> allowed
+    const draftOk = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: actor,
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          requestedAmountPLN: 200,
+          explanationAndBudget: 'Event supplies'
+        }
+      })
+    );
+    assert.ok(draftOk.statusCode === 200 || draftOk.statusCode === 201);
+
+    // SUBMITTED with valid ordered dates -> allowed and persisted
+    const submitOk = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: actor,
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'SUBMITTED',
+          requestedAmountPLN: 200,
+          explanationAndBudget: 'Event supplies',
+          expectedFirstExpenseDate: '2027-01-18',
+          expectedLastExpenseDate: '2027-01-20'
+        }
+      })
+    );
+    assert.ok(submitOk.statusCode === 200 || submitOk.statusCode === 201);
+    assert.equal(submitOk.body.expectedFirstExpenseDate, '2027-01-18');
+    assert.equal(submitOk.body.expectedLastExpenseDate, '2027-01-20');
+  } finally {
+    env.restore();
+  }
+});

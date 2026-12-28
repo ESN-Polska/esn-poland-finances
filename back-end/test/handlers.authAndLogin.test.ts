@@ -388,6 +388,33 @@ test('login.ts OAuth preserves existing user fields, fails closed on DDB errors 
     assert.equal(validGuest.body.user.isGuest, true);
     const updatedConfigs = env.getItem(TEST_TABLES.configurations, '1');
     assert.ok(updatedConfigs.guestInvitations[0].lastAccessedAt);
+
+    // 5. Historical appLockedAt with appLocked: false must NOT block new non-admin OAuth logins,
+    // while active appLocked: true must still reject non-admin logins with 403.
+    env.seedTable(TEST_TABLES.configurations, [
+      makeBaseConfigs({
+        appLocked: false,
+        appLockedAt: '2026-06-01T11:00:00.000Z'
+      })
+    ]);
+    const unlockedLoginRes = await invokeHttpHandler(
+      loginHandler,
+      makeV2Event({ method: 'POST', path: '/login', body: { code: 'auth-code-123' } })
+    );
+    assert.equal(unlockedLoginRes.statusCode, 200);
+    assert.ok(unlockedLoginRes.body.token);
+
+    env.seedTable(TEST_TABLES.configurations, [
+      makeBaseConfigs({
+        appLocked: true,
+        appLockedAt: '2026-06-01T11:00:00.000Z'
+      })
+    ]);
+    const lockedLoginRes = await invokeHttpHandler(
+      loginHandler,
+      makeV2Event({ method: 'POST', path: '/login', body: { code: 'auth-code-123' } })
+    );
+    assert.equal(lockedLoginRes.statusCode, 403);
   } finally {
     env.restore();
   }

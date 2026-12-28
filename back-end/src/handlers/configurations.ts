@@ -411,7 +411,12 @@ class ConfigurationsRC extends ResourceController {
         ? [this.user.guestDefaultSourceOfFundingPresetId]
         : [];
     const availablePositionPresets = resolveFieldPresetEntries(rawPosPresets, this.user, guestExtraPosIds);
-    const availableSourceOfFundingPresets = resolveFieldPresetEntries(rawFundPresets, this.user, guestExtraFundIds);
+    const availableSourceOfFundingPresets = resolveFieldPresetEntries(
+      rawFundPresets,
+      this.user,
+      guestExtraFundIds,
+      rawPosPresets
+    );
 
     if (!this.user || this.user.isGuest) {
       const publicFields = [

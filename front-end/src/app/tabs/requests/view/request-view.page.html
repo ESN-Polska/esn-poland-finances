@@ -385,13 +385,21 @@
             <h3>{{ 'REQUESTS.ADVANCE_DETAILS' | translate }}</h3>
           </div>
           <div class="info-grid">
-            <div class="info-cell">
+            <div class="info-cell full-width">
               <span class="cell-lbl">{{ 'REQUESTS.REQUESTED_AMOUNT' | translate }}</span>
               <span class="cell-val font-semibold">{{ (request.requestedAmountPLN ?? request.totalGrossAmount) | number:'1.2-2' }} {{ request.currency || 'PLN' }}</span>
             </div>
             <div class="info-cell full-width" *ngIf="request.explanationAndBudget">
               <span class="cell-lbl">{{ 'COMMON.EXPLANATION_BUDGET' | translate }}</span>
               <span class="cell-val preserve-text">{{ request.explanationAndBudget }}</span>
+            </div>
+            <div class="info-cell" *ngIf="request.expectedFirstExpenseDate">
+              <span class="cell-lbl">{{ 'REQUESTS.EXPECTED_FIRST_EXPENSE_DATE' | translate }}</span>
+              <span class="cell-val">{{ request.expectedFirstExpenseDate | appDate }}</span>
+            </div>
+            <div class="info-cell" *ngIf="request.expectedLastExpenseDate">
+              <span class="cell-lbl">{{ 'REQUESTS.EXPECTED_LAST_EXPENSE_DATE' | translate }}</span>
+              <span class="cell-val">{{ request.expectedLastExpenseDate | appDate }}</span>
             </div>
             <div class="info-cell full-width" *ngIf="request.advanceAttachments && request.advanceAttachments.length > 0">
               <span class="cell-lbl">{{ 'REQUESTS.ADVANCE_ATTACHMENTS_LABEL' | translate }} ({{ request.advanceAttachments.length }})</span>

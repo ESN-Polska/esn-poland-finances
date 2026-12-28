@@ -6,7 +6,8 @@ import {
   FieldPresetOption,
   FieldPresetVisibility,
   SECTION_OAUTH_ROLE_SUFFIXES,
-  VALID_SECTION_ROLE_PATTERN
+  VALID_SECTION_ROLE_PATTERN,
+  resolveFieldPresetLabel
 } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import { AppService } from '@app/app.service';
@@ -115,8 +116,79 @@ import { AppService } from '@app/app.service';
           <ng-container *ngIf="visibility === 'RESTRICTED'">
             <div class="rulesHint">
               <ion-icon name="information-circle-outline"></ion-icon>
-              <span>{{ 'CONFIGURATIONS.PRESET_RULES_OR_HINT' | translate }}</span>
+              <span>
+                {{
+                  (kind === 'sourceOfFunding'
+                    ? 'CONFIGURATIONS.PRESET_RULES_OR_HINT_FUNDING'
+                    : 'CONFIGURATIONS.PRESET_RULES_OR_HINT'
+                  ) | translate
+                }}
+              </span>
             </div>
+
+            <!-- Linked Positions (sourceOfFunding only) -->
+            <ng-container *ngIf="kind === 'sourceOfFunding'">
+              <ion-list-header class="ion-padding-top">
+                <ion-label>
+                  <h2>{{ 'CONFIGURATIONS.PRESET_LINKED_POSITIONS_TITLE' | translate }}</h2>
+                  <p>{{ 'CONFIGURATIONS.PRESET_LINKED_POSITIONS_I' | translate }}</p>
+                </ion-label>
+              </ion-list-header>
+
+              <ion-item class="noElements" *ngIf="!positionPresets?.length">
+                <ion-label>{{ 'CONFIGURATIONS.PRESET_NO_POSITIONS_DEFINED' | translate }}</ion-label>
+              </ion-item>
+
+              <div class="linkedPositionsList" *ngIf="positionPresets?.length">
+                <button
+                  type="button"
+                  class="linkedPositionRow"
+                  *ngFor="let pos of positionPresets"
+                  [class.selected]="hasPositionPreset(pos.id)"
+                  (click)="togglePositionPreset(pos.id)"
+                >
+                  <ion-icon
+                    [name]="hasPositionPreset(pos.id) ? 'checkbox' : 'square-outline'"
+                    class="posCheckIcon"
+                  ></ion-icon>
+                  <span class="posLabel">{{ getPositionOptionLabel(pos) }}</span>
+                  <span class="posBadges">
+                    <ion-badge
+                      mode="ios"
+                      [color]="pos.visibility === 'PUBLIC' ? 'success' : 'warning'"
+                      class="posBadge"
+                    >
+                      {{
+                        (pos.visibility === 'PUBLIC'
+                          ? 'CONFIGURATIONS.PRESET_VISIBILITY_PUBLIC'
+                          : 'CONFIGURATIONS.PRESET_VISIBILITY_RESTRICTED'
+                        ) | translate
+                      }}
+                    </ion-badge>
+                    <ion-badge mode="ios" color="medium" class="posBadge" *ngIf="!pos.enabled">
+                      {{ 'CONFIGURATIONS.PRESET_HIDDEN_BADGE' | translate }}
+                    </ion-badge>
+                  </span>
+                </button>
+              </div>
+
+              <div class="selectedChipsBlock" *ngIf="missingPositionPresetIds.length > 0">
+                <ion-chip *ngFor="let missingId of missingPositionPresetIds" color="danger" outline="true" class="missingPosChip">
+                  <ion-label>{{ 'CONFIGURATIONS.PRESET_MISSING_POSITION_BADGE' | translate }}: {{ missingId }}</ion-label>
+                  <ion-icon name="close-circle" (click)="removePositionPreset(missingId)"></ion-icon>
+                </ion-chip>
+              </div>
+
+              <div class="duplicateWarning" *ngIf="hasSelectedPublicPosition">
+                <ion-icon name="warning-outline"></ion-icon>
+                <span>{{ 'CONFIGURATIONS.PRESET_LINKED_POSITION_PUBLIC_WARN' | translate }}</span>
+              </div>
+
+              <div class="duplicateWarning" *ngIf="hasSelectedHiddenPosition">
+                <ion-icon name="warning-outline"></ion-icon>
+                <span>{{ 'CONFIGURATIONS.PRESET_LINKED_POSITION_HIDDEN_WARN' | translate }}</span>
+              </div>
+            </ng-container>
 
             <!-- ESN Accounts Role Patterns -->
             <ion-list-header class="ion-padding-top">
@@ -334,6 +406,69 @@ import { AppService } from '@app/app.service';
         color: #fff;
         border-color: var(--ion-color-primary, #00aeef);
       }
+      .linkedPositionsList {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin: 4px 0 10px;
+      }
+      .linkedPositionRow {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: var(--bg-card);
+        color: var(--text-dark);
+        text-align: left;
+        cursor: pointer;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+      }
+      .linkedPositionRow:hover {
+        border-color: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.5);
+      }
+      .linkedPositionRow.selected {
+        border-color: var(--ion-color-primary, #00aeef);
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.08);
+      }
+      .linkedPositionRow .posCheckIcon {
+        font-size: 1.2rem;
+        flex-shrink: 0;
+        color: var(--text-medium);
+      }
+      .linkedPositionRow.selected .posCheckIcon {
+        color: var(--ion-color-primary, #00aeef);
+      }
+      .linkedPositionRow .posLabel {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-size: 0.9rem;
+        font-weight: 500;
+        overflow-wrap: anywhere;
+      }
+      .linkedPositionRow .posBadges {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex-shrink: 0;
+      }
+      .posBadge {
+        font-size: 0.68rem;
+        font-weight: 600;
+        padding: 2px 6px;
+      }
+      .selectedChipsBlock ion-chip.missingPosChip {
+        --color: var(--ion-color-danger, #eb445a);
+        color: var(--ion-color-danger, #eb445a);
+        border-color: rgba(var(--ion-color-danger-rgb, 235, 68, 90), 0.45);
+        background: rgba(var(--ion-color-danger-rgb, 235, 68, 90), 0.1);
+      }
+      .selectedChipsBlock ion-chip.missingPosChip ion-label,
+      .selectedChipsBlock ion-chip.missingPosChip ion-icon {
+        color: var(--ion-color-danger, #eb445a);
+      }
       .addRowItem {
         margin-bottom: 6px;
       }
@@ -455,6 +590,21 @@ import { AppService } from '@app/app.service';
         background: rgba(255, 255, 255, 0.05);
         border-color: rgba(255, 255, 255, 0.14);
       }
+      :host-context(body.dark) .linkedPositionRow {
+        background: rgba(255, 255, 255, 0.04);
+        border-color: rgba(255, 255, 255, 0.14);
+        color: #f8fafc;
+      }
+      :host-context(body.dark) .linkedPositionRow.selected {
+        border-color: #38bdf8;
+        background: rgba(56, 189, 248, 0.14);
+      }
+      :host-context(body.dark) .linkedPositionRow .posCheckIcon {
+        color: #94a3b8;
+      }
+      :host-context(body.dark) .linkedPositionRow.selected .posCheckIcon {
+        color: #38bdf8;
+      }
       :host-context(body.dark) .suggestionsList {
         border: 1px solid rgba(255, 255, 255, 0.08);
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
@@ -470,6 +620,7 @@ export class FieldPresetEditorModalComponent implements OnInit {
   @Input() kind: 'position' | 'sourceOfFunding' = 'position';
   @Input() preset?: FieldPresetOption;
   @Input() existingPresets: FieldPresetOption[] = [];
+  @Input() positionPresets: FieldPresetOption[] = [];
   @Input() roleOptions: string[] = [];
   @Input() allUsers: User[] = [];
 
@@ -481,6 +632,7 @@ export class FieldPresetEditorModalComponent implements OnInit {
   public visibility: FieldPresetVisibility = 'PUBLIC';
   public rolePatterns: string[] = [];
   public usernames: string[] = [];
+  public positionPresetIds: string[] = [];
 
   public rolePatternInput = '';
   public rolePatternError = '';
@@ -508,7 +660,53 @@ export class FieldPresetEditorModalComponent implements OnInit {
       this.visibility = this.preset.visibility === 'RESTRICTED' ? 'RESTRICTED' : 'PUBLIC';
       this.rolePatterns = [...(this.preset.rolePatterns || [])];
       this.usernames = [...(this.preset.usernames || [])];
+      this.positionPresetIds = this.kind === 'sourceOfFunding' ? [...(this.preset.positionPresetIds || [])] : [];
     }
+  }
+
+  public getPositionOptionLabel(pos: FieldPresetOption): string {
+    return resolveFieldPresetLabel(pos?.label, this.translate.currentLang || 'pl');
+  }
+
+  public hasPositionPreset(posId: string): boolean {
+    return this.positionPresetIds.includes(posId);
+  }
+
+  public togglePositionPreset(posId: string): void {
+    if (!posId) return;
+    const idx = this.positionPresetIds.indexOf(posId);
+    if (idx >= 0) {
+      this.positionPresetIds.splice(idx, 1);
+    } else {
+      this.positionPresetIds.push(posId);
+    }
+    this.validationError = '';
+  }
+
+  public removePositionPreset(posId: string): void {
+    this.positionPresetIds = this.positionPresetIds.filter(id => id !== posId);
+  }
+
+  public get missingPositionPresetIds(): string[] {
+    if (this.kind !== 'sourceOfFunding') return [];
+    const existingIds = new Set((this.positionPresets || []).map(p => p.id));
+    return this.positionPresetIds.filter(id => !existingIds.has(id));
+  }
+
+  public get hasSelectedPublicPosition(): boolean {
+    if (this.kind !== 'sourceOfFunding') return false;
+    return this.positionPresetIds.some(id => {
+      const pos = (this.positionPresets || []).find(p => p.id === id);
+      return Boolean(pos && pos.visibility === 'PUBLIC');
+    });
+  }
+
+  public get hasSelectedHiddenPosition(): boolean {
+    if (this.kind !== 'sourceOfFunding') return false;
+    return this.positionPresetIds.some(id => {
+      const pos = (this.positionPresets || []).find(p => p.id === id);
+      return Boolean(pos && !pos.enabled);
+    });
   }
 
   public get duplicateLabelWarning(): string {
@@ -689,8 +887,18 @@ export class FieldPresetEditorModalComponent implements OnInit {
       return;
     }
 
-    if (this.visibility === 'RESTRICTED' && this.rolePatterns.length === 0 && this.usernames.length === 0) {
-      this.validationError = this.translate.instant('CONFIGURATIONS.PRESET_RULES_REQUIRED');
+    const hasLinkedPositions = this.kind === 'sourceOfFunding' && this.positionPresetIds.length > 0;
+    if (
+      this.visibility === 'RESTRICTED' &&
+      this.rolePatterns.length === 0 &&
+      this.usernames.length === 0 &&
+      !hasLinkedPositions
+    ) {
+      this.validationError = this.translate.instant(
+        this.kind === 'sourceOfFunding'
+          ? 'CONFIGURATIONS.PRESET_RULES_REQUIRED_FUNDING'
+          : 'CONFIGURATIONS.PRESET_RULES_REQUIRED'
+      );
       return;
     }
 
@@ -702,7 +910,8 @@ export class FieldPresetEditorModalComponent implements OnInit {
       ...(this.visibility === 'RESTRICTED'
         ? {
             rolePatterns: [...this.rolePatterns],
-            usernames: [...this.usernames]
+            usernames: [...this.usernames],
+            ...(this.kind === 'sourceOfFunding' ? { positionPresetIds: [...this.positionPresetIds] } : {})
           }
         : {})
     };

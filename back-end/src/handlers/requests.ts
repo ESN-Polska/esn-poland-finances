@@ -434,6 +434,18 @@ class RequestsHandler extends ResourceController {
     const body = { ...(this.body || {}) };
     await this.validateRequestPayload(body);
     const status = body.status === 'SUBMITTED' ? 'SUBMITTED' : 'DRAFT';
+    if (status === 'SUBMITTED' && (body.requestType || 'INVOICE_TO_PAY') === 'ADVANCE_PAYMENT') {
+      const firstDate = String(body.expectedFirstExpenseDate || '').trim();
+      const lastDate = String(body.expectedLastExpenseDate || '').trim();
+      if (!firstDate || !lastDate) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Expected dates of first and last expense are required for advance requests');
+      }
+      if (lastDate < firstDate) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Expected last expense date cannot be earlier than first expense date');
+      }
+    }
     delete body.adminRemarks;
     delete body.paymentConfirmationAttachment;
     delete body.paymentConfirmationAttachments;
@@ -597,6 +609,27 @@ class RequestsHandler extends ResourceController {
     const rawUpdates = { ...(this.body || {}) };
     await this.validateRequestPayload(rawUpdates, existing.requestType);
     const updatedStatus = rawUpdates.status || existing.status;
+
+    const effectiveReqType = rawUpdates.requestType || existing.requestType;
+    const isSubmittingNow = isOwner && existing.status !== 'SUBMITTED' && updatedStatus === 'SUBMITTED';
+    const nextFirstExpectedDate =
+      rawUpdates.expectedFirstExpenseDate !== undefined
+        ? String(rawUpdates.expectedFirstExpenseDate || '').trim()
+        : String(existing.expectedFirstExpenseDate || '').trim();
+    const nextExpectedDate =
+      rawUpdates.expectedLastExpenseDate !== undefined
+        ? String(rawUpdates.expectedLastExpenseDate || '').trim()
+        : String(existing.expectedLastExpenseDate || '').trim();
+    if (effectiveReqType === 'ADVANCE_PAYMENT') {
+      if (isSubmittingNow && (!nextFirstExpectedDate || !nextExpectedDate)) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Expected dates of first and last expense are required for advance requests');
+      }
+      if (nextFirstExpectedDate && nextExpectedDate && nextExpectedDate < nextFirstExpectedDate) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Expected last expense date cannot be earlier than first expense date');
+      }
+    }
 
     if (existing.status === 'DRAFT' && !isOwner && !user.isAdministrator) {
       this.returnStatusCode = 403;
@@ -1189,14 +1222,15 @@ class RequestsHandler extends ResourceController {
       incomingId: string,
       existingId: string | undefined,
       presets: FieldPresetOption[] | undefined,
-      guestLockedId: string | undefined
+      guestLockedId: string | undefined,
+      positionPresets?: FieldPresetOption[]
     ) => {
       if (!incomingId) return;
       if (existingId && incomingId === existingId.trim()) return;
       if (user.isGuest && guestLockedId && incomingId === guestLockedId.trim()) return;
       const preset = (presets || []).find(p => p && p.id === incomingId);
       if (!preset) return;
-      if (!matchesFieldPreset(user, preset)) {
+      if (!matchesFieldPreset(user, preset, positionPresets)) {
         this.returnStatusCode = 403;
         throw new HandledError(`Forbidden: ${kind} preset is not available for this user`);
       }
@@ -1214,7 +1248,8 @@ class RequestsHandler extends ResourceController {
       fundId,
       existing?.sourceOfFundingPresetId,
       configs?.requestsConfig?.sourceOfFundingPresets,
-      user.guestDefaultSourceOfFundingPresetId
+      user.guestDefaultSourceOfFundingPresetId,
+      configs?.requestsConfig?.positionPresets
     );
   }
 
@@ -1537,6 +1572,40 @@ class RequestsHandler extends ResourceController {
     }
 
     const effectiveRequestType = body.requestType || existingRequestType;
+
+    const validateOptionalIsoDate = (field: 'expectedFirstExpenseDate' | 'expectedLastExpenseDate') => {
+      const rawVal = body[field];
+      if (rawVal === undefined || rawVal === null || rawVal === '') return;
+      const dateStr = String(rawVal).trim().substring(0, 10);
+      const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+      let isValidCalendarDate = false;
+      if (match) {
+        const y = Number(match[1]);
+        const m = Number(match[2]);
+        const d = Number(match[3]);
+        const parsed = new Date(Date.UTC(y, m - 1, d));
+        isValidCalendarDate =
+          parsed.getUTCFullYear() === y &&
+          parsed.getUTCMonth() === m - 1 &&
+          parsed.getUTCDate() === d;
+      }
+      if (!isValidCalendarDate) {
+        this.returnStatusCode = 400;
+        throw new HandledError(`Invalid ${field} (expected YYYY-MM-DD)`);
+      }
+      body[field] = dateStr;
+    };
+
+    validateOptionalIsoDate('expectedFirstExpenseDate');
+    validateOptionalIsoDate('expectedLastExpenseDate');
+    if (
+      body.expectedFirstExpenseDate &&
+      body.expectedLastExpenseDate &&
+      body.expectedLastExpenseDate < body.expectedFirstExpenseDate
+    ) {
+      this.returnStatusCode = 400;
+      throw new HandledError('Expected last expense date cannot be earlier than first expense date');
+    }
 
     const parseOptionalFiniteNumber = (val: unknown, label: string): number | undefined => {
       if (val === undefined || val === null || val === '') return undefined;

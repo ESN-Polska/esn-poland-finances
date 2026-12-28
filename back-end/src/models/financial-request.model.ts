@@ -110,6 +110,8 @@ export class FinancialRequest extends Resource {
   // Type C: Advance payment
   requestedAmountPLN?: number;
   explanationAndBudget?: string;
+  expectedFirstExpenseDate?: string;
+  expectedLastExpenseDate?: string;
   advanceAttachments?: AttachmentFile[];
 
   // Type D: Delegation
@@ -210,6 +212,12 @@ export class FinancialRequest extends Resource {
     const rawDelAmount = this.clean(x.delegationTotalAmount, Number);
     this.delegationTotalAmount = rawDelAmount !== undefined ? Math.max(0, rawDelAmount) : undefined;
     this.explanationAndBudget = this.clean(x.explanationAndBudget, String)?.slice(0, 2000);
+    const rawFirstExpectedDate = this.clean(x.expectedFirstExpenseDate, String)?.trim().substring(0, 10);
+    this.expectedFirstExpenseDate =
+      rawFirstExpectedDate && /^\d{4}-\d{2}-\d{2}$/.test(rawFirstExpectedDate) ? rawFirstExpectedDate : undefined;
+    const rawExpectedDate = this.clean(x.expectedLastExpenseDate, String)?.trim().substring(0, 10);
+    this.expectedLastExpenseDate =
+      rawExpectedDate && /^\d{4}-\d{2}-\d{2}$/.test(rawExpectedDate) ? rawExpectedDate : undefined;
     this.advanceAttachments = Array.isArray(x.advanceAttachments) ? x.advanceAttachments : [];
 
     if (this.requestType === 'ADVANCE_PAYMENT') {
