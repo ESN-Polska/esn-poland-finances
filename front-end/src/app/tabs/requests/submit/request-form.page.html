@@ -757,6 +757,53 @@
           </span>
         </div>
 
+        <!-- Expected First & Last Expense Dates -->
+        <div class="formGrid grid-2 mt-4">
+          <div class="formGroup">
+            <label class="inputLabel" for="expectedFirstExpenseDateInput">
+              {{ 'REQUESTS.EXPECTED_FIRST_EXPENSE_DATE' | translate }} *
+            </label>
+            <input
+              id="expectedFirstExpenseDateInput"
+              type="date"
+              class="formInput"
+              [class.is-invalid]="isFieldInvalid('expectedFirstExpenseDate')"
+              [(ngModel)]="request.expectedFirstExpenseDate"
+              [max]="request.expectedLastExpenseDate || null"
+              name="expectedFirstExpenseDate"
+              required
+            />
+            <p class="attachmentHint" *ngIf="!isFieldInvalid('expectedFirstExpenseDate')">
+              {{ 'REQUESTS.EXPECTED_FIRST_EXPENSE_DATE_HINT' | translate }}
+            </p>
+            <span class="errorText" *ngIf="isFieldInvalid('expectedFirstExpenseDate')">
+              {{ 'REQUESTS.VALIDATION.EXPECTED_FIRST_EXPENSE_DATE_REQUIRED' | translate }}
+            </span>
+          </div>
+
+          <div class="formGroup">
+            <label class="inputLabel" for="expectedLastExpenseDateInput">
+              {{ 'REQUESTS.EXPECTED_LAST_EXPENSE_DATE' | translate }} *
+            </label>
+            <input
+              id="expectedLastExpenseDateInput"
+              type="date"
+              class="formInput"
+              [class.is-invalid]="isFieldInvalid('expectedLastExpenseDate')"
+              [(ngModel)]="request.expectedLastExpenseDate"
+              [min]="request.expectedFirstExpenseDate || null"
+              name="expectedLastExpenseDate"
+              required
+            />
+            <p class="attachmentHint" *ngIf="!isFieldInvalid('expectedLastExpenseDate')">
+              {{ 'REQUESTS.EXPECTED_LAST_EXPENSE_DATE_HINT' | translate }}
+            </p>
+            <span class="errorText" *ngIf="isFieldInvalid('expectedLastExpenseDate')">
+              {{ (isExpectedDateOrderInvalid ? 'REQUESTS.VALIDATION.EXPECTED_EXPENSE_DATE_ORDER' : 'REQUESTS.VALIDATION.EXPECTED_LAST_EXPENSE_DATE_REQUIRED') | translate }}
+            </span>
+          </div>
+        </div>
+
         <!-- Optional Supporting Attachments -->
         <div class="formGroup mt-4">
           <div class="cardHeaderRow advanceAttachmentsHeader">
