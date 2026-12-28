@@ -86,6 +86,7 @@ export interface TargetCandidate {
   isClosedYear?: boolean;
   partyAccount?: string;
   signedAmount?: number;
+  cashOperationNumber?: string;
   searchBlob: string;
 }
 
@@ -699,10 +700,11 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
         const displayDate = /^\d{4}-\d{2}-\d{2}$/.test(rawDate)
           ? `${rawDate.slice(8, 10)}.${rawDate.slice(5, 7)}.${rawDate.slice(0, 4)}`
           : rawDate;
+        const cashOpNo = (otherTx.cashOperationNumber || '').trim();
         const party = (otherTx.partyName || otherTx.counterparty || '').trim();
         const title = (otherTx.transferTitle || otherTx.title || '').trim();
         const label = party || title || txWord;
-        const subtitle = [party ? title : '', otherTx.partyAccount].filter(Boolean).join(' • ');
+        const subtitle = [cashOpNo ? `${cashOpNo}${displayDate ? ' (' + displayDate + ')' : ''}` : '', party ? title : '', otherTx.partyAccount].filter(Boolean).join(' • ');
 
         const cand: TargetCandidate = {
           key,
@@ -721,9 +723,11 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           isClosedYear: isYrClosed,
           partyAccount: otherTx.partyAccount || '',
           signedAmount: otherSigned,
+          cashOperationNumber: cashOpNo || undefined,
           searchBlob: normalizeSearchText(
             [
               label,
+              cashOpNo,
               'Transakcja',
               'Transaction',
               party,
@@ -1137,7 +1141,7 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
       : d;
     const settlementLabel =
       cand.targetType === 'BANK_TRANSACTION'
-        ? [displayDate, cand.label].filter(Boolean).join(' • ')
+        ? [cand.cashOperationNumber || displayDate, cand.label].filter(Boolean).join(' • ')
         : cand.label;
 
     const newSettlement: TransactionSettlement = {
@@ -1462,7 +1466,10 @@ export class TransactionOptionsModalComponent implements OnInit, OnChanges, Fina
           settlementId: `stl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           targetType: 'BANK_TRANSACTION',
           targetId: this.transaction.id,
-          targetLabel: [rawDate, this.transaction.partyName || this.transaction.transferTitle].filter(Boolean).join(' • '),
+          targetLabel: [
+            /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? `${rawDate.slice(8, 10)}.${rawDate.slice(5, 7)}.${rawDate.slice(0, 4)}` : rawDate,
+            this.transaction.partyName || this.transaction.transferTitle
+          ].filter(Boolean).join(' • '),
           allocatedAmount: amountPln,
           targetAllocatedAmount: amountPln,
           targetCurrency: 'PLN'
