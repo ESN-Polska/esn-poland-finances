@@ -520,3 +520,41 @@ body.dark {
     color: #fbbf24;
   }
 }
+
+.oauthRolesHeaderRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+
+  .fieldLabel {
+    margin: 0;
+  }
+}
+
+.spreadsheetLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ion-color-primary, #0055b8);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  ion-icon {
+    font-size: 0.9rem;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .spreadsheetLink {
+    color: #38bdf8;
+  }
+}

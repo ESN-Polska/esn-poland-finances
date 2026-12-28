@@ -13,6 +13,10 @@ import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
 import { MediaService } from '../../../common/media.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
+import {
+  RequestStatusActionModalComponent,
+  RequestStatusActionModalResult
+} from '../requestStatusActionModal.component';
 import { MergeTicketsPdfModalComponent } from './merge-tickets-pdf-modal/merge-tickets-pdf-modal.component';
 import { UserDetailsModalComponent } from '../../configurations/userDetailsModal.component';
 import { copyTextToClipboard } from '../../../utils/clipboard-utils';
@@ -303,66 +307,48 @@ export class RequestReviewPage implements OnInit {
   public async promptApprove(): Promise<void> {
     if (!this.request || !this.canManage) return;
 
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('REQUESTS.MANAGE_PANEL.APPROVE_HEADER') || 'Approve Request',
-      message: `${this.translate.instant('REQUESTS.MANAGE_PANEL.APPROVE_CONFIRM')} ${this.request.displayId}?`,
-      inputs: [
-        {
-          name: 'comment',
-          type: 'text',
-          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.OPTIONAL_COMMENT') || 'Optional approval note'
-        }
-      ],
-      buttons: [
-        {
-          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
-          role: 'cancel'
-        },
-        {
-          text: this.translate.instant('REQUESTS.STATUSES.APPROVED') || 'Approve',
-          handler: async (data) => {
-            const comment = (data.comment || '').trim();
-            await this.executeStatusChange('APPROVED', comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED');
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: RequestStatusActionModalComponent,
+      componentProps: { request: this.request, mode: 'APPROVE' }
     });
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onDidDismiss<RequestStatusActionModalResult>();
+    if (role !== 'confirm' || !data) return;
+
+    if (this.request.requestType === 'DELEGATION_SETTLEMENT') {
+      const extraUpdates: Partial<FinancialRequest> = data.delegationCorrected
+        ? {
+            delegationCorrected: true,
+            delegationCorrectedAmount: data.delegationCorrectedAmount,
+            delegationCorrectionNote: data.delegationCorrectionNote
+          }
+        : {
+            delegationCorrected: false
+          };
+
+      const historyNote =
+        data.comment ||
+        (data.delegationCorrected && data.delegationCorrectionNote) ||
+        'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED';
+      await this.executeStatusChange('APPROVED', historyNote, undefined, undefined, undefined, extraUpdates);
+      return;
+    }
+
+    await this.executeStatusChange('APPROVED', data.comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED');
   }
 
   public async promptRequestChanges(): Promise<void> {
     if (!this.request || !this.canManage) return;
 
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUEST_CHANGES_HEADER') || 'Request Changes',
-      message: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUEST_CHANGES_DESC') || 'Provide clear instructions for what needs to be changed by the applicant:',
-      inputs: [
-        {
-          name: 'remarks',
-          type: 'textarea',
-          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUIRED_CHANGES_PLACEHOLDER') || 'Explain required modifications...'
-        }
-      ],
-      buttons: [
-        {
-          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
-          role: 'cancel'
-        },
-        {
-          text: this.translate.instant('REQUESTS.MANAGE_PANEL.SEND_REQUEST_CHANGES') || 'Request Changes',
-          handler: async (data) => {
-            const remarks = (data.remarks || '').trim();
-            if (!remarks) {
-              this.showToast('REQUESTS.MANAGE_PANEL.REMARKS_REQUIRED', 'warning');
-              return false;
-            }
-            await this.executeStatusChange('CHANGES_REQUESTED', remarks, remarks);
-            return true;
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: RequestStatusActionModalComponent,
+      componentProps: { request: this.request, mode: 'CHANGES_REQUESTED' }
     });
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onDidDismiss<RequestStatusActionModalResult>();
+    if (role !== 'confirm' || !data || !data.comment) return;
+
+    await this.executeStatusChange('CHANGES_REQUESTED', data.comment, data.comment);
   }
 
   public async promptMarkPaid(): Promise<void> {
@@ -389,37 +375,15 @@ export class RequestReviewPage implements OnInit {
   public async promptReject(): Promise<void> {
     if (!this.request || !this.canManage) return;
 
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECT_HEADER') || 'Reject Request',
-      message: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECT_DESC') || 'Provide the rejection reason for the applicant:',
-      inputs: [
-        {
-          name: 'reason',
-          type: 'textarea',
-          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECTION_REASON_PLACEHOLDER') || 'Enter rejection reason...'
-        }
-      ],
-      buttons: [
-        {
-          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
-          role: 'cancel'
-        },
-        {
-          text: this.translate.instant('REQUESTS.STATUSES.REJECTED') || 'Reject',
-          role: 'destructive',
-          handler: async (data) => {
-            const reason = (data.reason || '').trim();
-            if (!reason) {
-              this.showToast('REQUESTS.MANAGE_PANEL.REASON_REQUIRED', 'warning');
-              return false;
-            }
-            await this.executeStatusChange('REJECTED', reason, reason);
-            return true;
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: RequestStatusActionModalComponent,
+      componentProps: { request: this.request, mode: 'REJECTED' }
     });
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onDidDismiss<RequestStatusActionModalResult>();
+    if (role !== 'confirm' || !data || !data.comment) return;
+
+    await this.executeStatusChange('REJECTED', data.comment, data.comment);
   }
 
   public getPaymentConfirmations(): AttachmentFile[] {
@@ -520,19 +484,29 @@ export class RequestReviewPage implements OnInit {
     comment?: string,
     adminRemarks?: string,
     paymentConfirmationAttachment?: AttachmentFile,
-    paymentConfirmationAttachments?: AttachmentFile[]
+    paymentConfirmationAttachments?: AttachmentFile[],
+    extraUpdates?: Partial<FinancialRequest>
   ): Promise<void> {
     if (!this.request) return;
     this.isUpdatingStatus = true;
     try {
-      const updated = await this.requestsService.updateRequestStatus(
-        this.request.requestId,
-        newStatus,
-        comment,
-        adminRemarks,
-        paymentConfirmationAttachment,
-        paymentConfirmationAttachments
-      );
+      const updated = extraUpdates
+        ? await this.requestsService.updateRequestStatusWithUpdates(this.request.requestId, {
+            status: newStatus,
+            comment,
+            adminRemarks,
+            paymentConfirmationAttachment,
+            paymentConfirmationAttachments,
+            ...extraUpdates
+          })
+        : await this.requestsService.updateRequestStatus(
+            this.request.requestId,
+            newStatus,
+            comment,
+            adminRemarks,
+            paymentConfirmationAttachment,
+            paymentConfirmationAttachments
+          );
       this.request = updated;
       if (newStatus === 'APPROVED' && this.canCreateAdvanceEntry) {
         await this.loadLinkedAdvance();

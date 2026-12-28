@@ -1439,3 +1439,115 @@ test('ADVANCE_PAYMENT requires valid expectedFirstExpenseDate & expectedLastExpe
     env.restore();
   }
 });
+
+test('DELEGATION_SETTLEMENT correction updates effective amount while preserving original and protecting fields', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    const owner = {
+      userId: 'del-owner',
+      email: 'owner@esn.pl',
+      firstName: 'Jan',
+      lastName: 'Kowalski'
+    };
+    const manager = {
+      userId: 'req-manager',
+      email: 'reqmgr@esn.pl',
+      permissions: [AppPermission.REQUESTS.VIEW_ALL, AppPermission.REQUESTS.MANAGE]
+    };
+
+    // POST strips delegationCorrected* from regular user
+    const createRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: owner,
+        body: {
+          requestType: 'DELEGATION_SETTLEMENT',
+          currency: 'PLN',
+          status: 'SUBMITTED',
+          delegationTotalAmount: 318.4,
+          delegationCorrected: true,
+          delegationCorrectedAmount: 1,
+          delegationCorrectionNote: 'spoofed'
+        }
+      })
+    );
+    assert.ok(createRes.statusCode === 200 || createRes.statusCode === 201);
+    assert.equal(createRes.body.delegationTotalAmount, 318.4);
+    assert.equal(createRes.body.totalGrossAmount, 318.4);
+    assert.equal(createRes.body.delegationCorrected, undefined);
+    const requestId = createRes.body.requestId;
+
+    // Owner cannot spoof correction via PATCH
+    const spoofPatch = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: `/requests/${requestId}`,
+        pathParameters: { id: requestId },
+        user: owner,
+        body: {
+          delegationCorrected: true,
+          delegationCorrectedAmount: 10,
+          delegationCorrectionNote: 'spoof'
+        }
+      })
+    );
+    if (spoofPatch.statusCode === 200) {
+      assert.equal(spoofPatch.body.delegationCorrected, undefined);
+      assert.equal(spoofPatch.body.totalGrossAmount, 318.4);
+    }
+
+    // Manager approves with correction + new amount
+    const approveRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: `/requests/${requestId}`,
+        pathParameters: { id: requestId },
+        user: manager,
+        body: {
+          status: 'APPROVED',
+          delegationCorrected: true,
+          delegationCorrectedAmount: 298.4,
+          delegationCorrectionNote: 'Poprawiono stawkę diety',
+          delegationCorrectedAt: '1999-01-01'
+        }
+      })
+    );
+    assert.equal(approveRes.statusCode, 200, JSON.stringify(approveRes.body));
+    assert.equal(approveRes.body.status, 'APPROVED');
+    assert.equal(approveRes.body.delegationCorrected, true);
+    assert.equal(approveRes.body.delegationTotalAmount, 318.4);
+    assert.equal(approveRes.body.delegationCorrectedAmount, 298.4);
+    assert.equal(approveRes.body.totalGrossAmount, 298.4);
+    assert.equal(approveRes.body.delegationCorrectionNote, 'Poprawiono stawkę diety');
+    assert.notEqual(approveRes.body.delegationCorrectedAt, '1999-01-01');
+    assert.match(String(approveRes.body.delegationCorrectedAt), /^\d{4}-\d{2}-\d{2}$/);
+
+    // Clearing correction restores original totalGrossAmount
+    const clearRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: `/requests/${requestId}`,
+        pathParameters: { id: requestId },
+        user: manager,
+        body: {
+          delegationCorrected: false
+        }
+      })
+    );
+    assert.equal(clearRes.statusCode, 200);
+    assert.equal(clearRes.body.delegationCorrected, undefined);
+    assert.equal(clearRes.body.delegationCorrectedAmount, undefined);
+    assert.equal(clearRes.body.delegationCorrectionNote, undefined);
+    assert.equal(clearRes.body.delegationCorrectedAt, undefined);
+    assert.equal(clearRes.body.delegationTotalAmount, 318.4);
+    assert.equal(clearRes.body.totalGrossAmount, 318.4);
+  } finally {
+    env.restore();
+  }
+});

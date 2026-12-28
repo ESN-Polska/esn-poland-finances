@@ -4,6 +4,7 @@ import { TranslateService } from '@ngx-translate/core';
 import {
   APP_PERMISSION_TREE,
   AppPermission,
+  DEFAULT_CONFIGURATIONS,
   OAUTH_ROLE_OPTIONS,
   CustomRole,
   AutomaticRoleAssignment
@@ -147,6 +148,15 @@ import { AppService } from '@app/app.service';
             <ion-label>
               <h2>{{ 'CONFIGURATIONS.OAUTH_ROLES' | translate }}</h2>
               <p>{{ 'CONFIGURATIONS.OAUTH_ROLES_I' | translate }}</p>
+              <a
+                [href]="oauthRolesSpreadsheetUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="spreadsheetLink"
+              >
+                <ion-icon name="open-outline"></ion-icon>
+                <span>{{ 'CONFIGURATIONS.OAUTH_ROLES_SPREADSHEET_LINK' | translate }}</span>
+              </a>
             </ion-label>
           </ion-list-header>
           <ion-item *ngFor="let permission of availableRoleOptions">
@@ -274,6 +284,13 @@ export class RoleEditorComponent implements OnInit {
     this.customExtendedRolePatterns = selectedCAS
       .filter(permission => !this.availableRoleOptions.includes(permission))
       .join('\n');
+  }
+
+  get oauthRolesSpreadsheetUrl(): string {
+    return (
+      (this.app.configurations?.oauthRolesSpreadsheetURL || '').trim() ||
+      DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL
+    );
   }
 
   isPermissionRestricted(permission: AppPermission): boolean {

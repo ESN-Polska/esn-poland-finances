@@ -450,7 +450,18 @@
 
       <!-- OAuth ESN Accounts roles -->
       <div class="viewerSubsection">
-        <label class="fieldLabel">{{ 'CONFIGURATIONS.OAUTH_ROLES' | translate }}</label>
+        <div class="oauthRolesHeaderRow">
+          <label class="fieldLabel">{{ 'CONFIGURATIONS.OAUTH_ROLES' | translate }}</label>
+          <a
+            [href]="oauthRolesSpreadsheetUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="spreadsheetLink"
+          >
+            <ion-icon name="open-outline"></ion-icon>
+            <span>{{ 'CONFIGURATIONS.OAUTH_ROLES_SPREADSHEET_LINK' | translate }}</span>
+          </a>
+        </div>
         <div class="oauthRolesGrid">
           <label class="oauthRoleCheck" *ngFor="let roleOpt of availableOAuthRoleOptions">
             <ion-checkbox

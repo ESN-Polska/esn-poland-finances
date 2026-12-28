@@ -144,7 +144,14 @@ export class FinancesNavigationService {
       recipientEmail: (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase() || undefined,
       iban: req.iban || '',
       purpose: req.generalExplanation || req.explanationAndBudget || '',
-      costsAmount: Number(req.delegationTotalAmount ?? req.totalGrossAmount) || undefined
+      costsAmount:
+        Number(
+          typeof req.getGrossAmountPLN === 'function'
+            ? req.getGrossAmountPLN()
+            : req.delegationCorrected && req.delegationCorrectedAmount !== undefined
+              ? req.delegationCorrectedAmount
+              : req.delegationTotalAmount ?? req.totalGrossAmount
+        ) || undefined
     };
     this.jumpTo({
       subtab: 'DELEGATIONS',

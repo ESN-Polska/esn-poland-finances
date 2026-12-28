@@ -11,30 +11,16 @@ import { MediaService } from '../../common/media.service';
   template: `
     <ion-header>
       <ion-toolbar color="ideaToolbar">
-        <ion-buttons slot="start">
-          <ion-button [title]="'COMMON.CANCEL' | translate" (click)="close()">
-            <ion-icon name="close-circle-outline" slot="icon-only"></ion-icon>
-          </ion-button>
-        </ion-buttons>
-        <ion-title>{{ 'REQUESTS.MANAGE_PANEL.MARK_PAID_HEADER' | translate }}</ion-title>
+        <ion-title class="modal-title">{{ 'REQUESTS.MANAGE_PANEL.MARK_PAID_HEADER' | translate }}</ion-title>
         <ion-buttons slot="end">
-          <ion-button
-            [title]="'REQUESTS.STATUSES.PAID' | translate"
-            [disabled]="isUploading"
-            (click)="confirm()"
-            color="success"
-            fill="solid"
-            class="confirm-btn"
-          >
-            <ion-spinner *ngIf="isUploading" name="crescent" class="btn-spinner"></ion-spinner>
-            <ion-icon *ngIf="!isUploading" name="checkmark-done-circle-outline" slot="start"></ion-icon>
-            <span *ngIf="!isUploading">{{ 'REQUESTS.STATUSES.PAID' | translate }}</span>
+          <ion-button [title]="'COMMON.CLOSE' | translate" (click)="close()">
+            <ion-icon name="close-outline" slot="icon-only"></ion-icon>
           </ion-button>
         </ion-buttons>
       </ion-toolbar>
     </ion-header>
 
-    <ion-content class="ion-padding modal-content-wrap">
+    <ion-content class="modal-content-wrap">
       <div class="maxWidthContainer">
         <!-- Payout Transaction Summary Card (when paying specific transaction) -->
         <div class="summary-box" *ngIf="transaction">
@@ -260,34 +246,124 @@ import { MediaService } from '../../common/media.service';
         </div>
       </div>
     </ion-content>
+
+    <ion-footer class="modal-footer">
+      <ion-toolbar class="modal-footer-toolbar">
+        <div class="modal-footer-actions">
+          <ion-button fill="clear" color="medium" class="cancel-btn" (click)="close()">
+            {{ 'COMMON.CANCEL' | translate }}
+          </ion-button>
+          <ion-button
+            [title]="'REQUESTS.STATUSES.PAID' | translate"
+            [disabled]="isUploading"
+            (click)="confirm()"
+            color="tertiary"
+            fill="solid"
+            class="confirm-btn"
+          >
+            <ion-spinner *ngIf="isUploading" name="crescent" class="btn-spinner"></ion-spinner>
+            <ion-icon *ngIf="!isUploading" name="cash-outline" slot="start"></ion-icon>
+            <span *ngIf="!isUploading">{{ 'REQUESTS.STATUSES.PAID' | translate }}</span>
+          </ion-button>
+        </div>
+      </ion-toolbar>
+    </ion-footer>
   `,
   styles: [`
+    .modal-title {
+      font-size: 1rem;
+      padding-inline-end: 12px;
+    }
+    .modal-content-wrap {
+      --background: var(--bg-body, #f8fafc);
+    }
     .maxWidthContainer {
       max-width: 600px;
       margin: 0 auto;
-      padding-bottom: 24px;
+      padding: 16px 16px 24px;
+    }
+    @media (max-width: 520px) {
+      .maxWidthContainer {
+        padding: 12px 12px 20px;
+      }
+    }
+    .modal-footer {
+      border-top: 1px solid var(--border-color, #e2e8f0);
+    }
+    .modal-footer-toolbar {
+      --background: var(--bg-card, #ffffff);
+      --border-width: 0;
+      --min-height: 0;
+      --padding-top: 0;
+      --padding-bottom: 0;
+      --padding-start: 0;
+      --padding-end: 0;
+    }
+    .modal-footer-actions {
+      max-width: 600px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
     }
     .confirm-btn {
-      --background: #10b981;
-      --color: #ffffff;
-      font-weight: 600;
+      --border-radius: 6px;
+      --box-shadow: none;
+      --padding-start: 16px;
+      --padding-end: 16px;
       border-radius: 6px;
+      font-weight: 600;
+      height: 38px;
+      min-height: 38px;
+      font-size: 0.84rem;
+      letter-spacing: 0.03em;
+      margin: 0;
+    }
+    .confirm-btn::part(native) {
+      border-radius: 6px;
+    }
+    .cancel-btn {
+      font-weight: 600;
+      --border-radius: 6px;
+      height: 38px;
+      margin: 0;
+    }
+    @media (max-width: 520px) {
+      .modal-footer-actions {
+        padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+      }
+      .confirm-btn {
+        --padding-start: 12px;
+        --padding-end: 12px;
+        font-size: 0.8rem;
+      }
+    }
+    :host-context(body.dark) .modal-footer {
+      border-top-color: rgba(255, 255, 255, 0.1);
+    }
+    :host-context(body.dark) .modal-footer-toolbar {
+      --background: var(--bg-card, #1e293b);
     }
     .btn-spinner {
       width: 18px;
       height: 18px;
     }
     .summary-box {
-      background: var(--ion-color-step-50, #f8fafc);
-      border: 1px solid var(--ion-color-step-150, #e2e8f0);
-      border-radius: 10px;
+      background: var(--bg-card, #ffffff);
+      border: 1px solid var(--border-color, #e2e8f0);
+      border-radius: 12px;
       padding: 16px;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
     .header-row {
       display: flex;
       justify-content: space-between;
-      align-items: center;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 6px 12px;
       margin-bottom: 12px;
     }
     .req-id {
@@ -307,16 +383,22 @@ import { MediaService } from '../../common/media.service';
     }
     .summary-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px 16px;
+    }
+    @media (max-width: 480px) {
+      .summary-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
     .grid-item {
       display: flex;
       flex-direction: column;
       gap: 2px;
+      min-width: 0;
     }
     .grid-item.full-width {
-      grid-column: span 2;
+      grid-column: 1 / -1;
     }
     .grid-label {
       font-size: 0.75rem;

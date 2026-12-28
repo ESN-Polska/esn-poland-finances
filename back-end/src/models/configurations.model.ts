@@ -1250,6 +1250,8 @@ export const DEFAULT_CONFIGURATIONS = {
   rulesRevisionDate: '',
   delegationSettlementSheetURL: '',
   delegationInstructionsURL: '',
+  oauthRolesSpreadsheetURL:
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vRdzqFX1zRyOoAZxsrAWYxEuE0xs_0hX-8Jk10yAwEeC-WE81W2orTtkYjCPH-lrBsGu_lB-bbzlaKf/pubhtml?urp=gmail_link#',
   guestAccessEnabled: true,
   guestAccessAllowedRequestTypes: ['INVOICE_REIMBURSEMENT', 'DELEGATION_SETTLEMENT'] as FinancialRequestType[],
   guestAccessDefaultExpirationDays: 14,
@@ -1388,6 +1390,8 @@ export class Configurations extends Resource {
   delegationSettlementSheetURL: string;
   /** Delegation instructions guide URL to download or view (e.g. PDF or wiki). */
   delegationInstructionsURL: string;
+  /** External ESN Accounts OAuth roles permissions spreadsheet URL. */
+  oauthRolesSpreadsheetURL: string;
   /** Resolution number governing this rules revision (e.g. "XX/XX" or "04/2026"). */
   /** Rules resolution number. */
   rulesResolutionNumber: string;
@@ -1766,6 +1770,11 @@ export class Configurations extends Resource {
       String,
       DEFAULT_CONFIGURATIONS.delegationInstructionsURL
     );
+    const rawOAuthSheetUrl = this.clean(x.oauthRolesSpreadsheetURL, String, '')?.trim() || '';
+    this.oauthRolesSpreadsheetURL =
+      rawOAuthSheetUrl && /^https?:\/\//i.test(rawOAuthSheetUrl)
+        ? rawOAuthSheetUrl
+        : DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL;
     this.rulesResolutionNumber = this.clean(
       x.rulesResolutionNumber || (typeof x.rulesRevisionNotice === 'object' ? x.rulesRevisionNotice?.pl || x.rulesRevisionNotice?.en : x.rulesRevisionNotice),
       String,
@@ -2230,6 +2239,7 @@ export class Configurations extends Resource {
             : [];
           if (
             preset.visibility === 'RESTRICTED' &&
+            preset.enabled !== false &&
             rolePatterns.length === 0 &&
             usernames.length === 0 &&
             positionPresetIds.length === 0

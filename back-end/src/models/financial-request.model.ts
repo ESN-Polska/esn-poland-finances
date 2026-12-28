@@ -116,6 +116,10 @@ export class FinancialRequest extends Resource {
 
   // Type D: Delegation
   delegationTotalAmount?: number;
+  delegationCorrected?: boolean;
+  delegationCorrectedAmount?: number;
+  delegationCorrectionNote?: string;
+  delegationCorrectedAt?: string;
   delegationFormAttachment?: AttachmentFile;
   ticketAttachments?: AttachmentFile[];
   otherReceipts?: AttachmentFile[];
@@ -211,6 +215,28 @@ export class FinancialRequest extends Resource {
     this.requestedAmountPLN = rawReqPLN !== undefined ? Math.max(0, rawReqPLN) : undefined;
     const rawDelAmount = this.clean(x.delegationTotalAmount, Number);
     this.delegationTotalAmount = rawDelAmount !== undefined ? Math.max(0, rawDelAmount) : undefined;
+    const isDelCorrected =
+      this.requestType === 'DELEGATION_SETTLEMENT' && this.clean(x.delegationCorrected, Boolean, false);
+    this.delegationCorrected = isDelCorrected || undefined;
+    if (isDelCorrected) {
+      const rawCorrAmt =
+        x.delegationCorrectedAmount !== undefined &&
+        x.delegationCorrectedAmount !== null &&
+        x.delegationCorrectedAmount !== ''
+          ? Number(x.delegationCorrectedAmount)
+          : NaN;
+      this.delegationCorrectedAmount =
+        Number.isFinite(rawCorrAmt) && rawCorrAmt >= 0 ? Math.round(rawCorrAmt * 100) / 100 : undefined;
+      this.delegationCorrectionNote =
+        this.clean(x.delegationCorrectionNote, String)?.trim().slice(0, 500) || undefined;
+      const rawCorrDate = this.clean(x.delegationCorrectedAt, String)?.trim().substring(0, 10);
+      this.delegationCorrectedAt =
+        rawCorrDate && /^\d{4}-\d{2}-\d{2}$/.test(rawCorrDate) ? rawCorrDate : undefined;
+    } else {
+      this.delegationCorrectedAmount = undefined;
+      this.delegationCorrectionNote = undefined;
+      this.delegationCorrectedAt = undefined;
+    }
     this.explanationAndBudget = this.clean(x.explanationAndBudget, String)?.slice(0, 2000);
     const rawFirstExpectedDate = this.clean(x.expectedFirstExpenseDate, String)?.trim().substring(0, 10);
     this.expectedFirstExpenseDate =
@@ -229,10 +255,15 @@ export class FinancialRequest extends Resource {
       this.totalVatAmount = 0;
       this.currency = (this.clean(x.currency, String) as Currency) || 'PLN';
     } else if (this.requestType === 'DELEGATION_SETTLEMENT') {
-      if (this.delegationTotalAmount !== undefined && this.delegationTotalAmount !== null) {
+      if (this.delegationTotalAmount === undefined || this.delegationTotalAmount === null) {
+        if (this.totalGrossAmount) {
+          this.delegationTotalAmount = this.totalGrossAmount;
+        }
+      }
+      if (this.delegationCorrected && this.delegationCorrectedAmount !== undefined) {
+        this.totalGrossAmount = this.delegationCorrectedAmount;
+      } else if (this.delegationTotalAmount !== undefined && this.delegationTotalAmount !== null) {
         this.totalGrossAmount = Math.max(0, Number(this.delegationTotalAmount) || 0);
-      } else if (this.totalGrossAmount) {
-        this.delegationTotalAmount = this.totalGrossAmount;
       }
       this.totalVatAmount = 0;
       this.currency = 'PLN';
@@ -378,11 +409,26 @@ export class FinancialRequest extends Resource {
     return hasPLN && hasEUR;
   }
 
+  hasDelegationAmountCorrection(): boolean {
+    if (
+      this.requestType !== 'DELEGATION_SETTLEMENT' ||
+      !this.delegationCorrected ||
+      this.delegationCorrectedAmount === undefined ||
+      this.delegationTotalAmount === undefined
+    ) {
+      return false;
+    }
+    return Math.abs(Number(this.delegationCorrectedAmount) - Number(this.delegationTotalAmount)) > 0.001;
+  }
+
   getGrossAmountPLN(): number {
     if (this.requestType === 'ADVANCE_PAYMENT') {
       return (this.currency || 'PLN').toUpperCase() === 'PLN' ? (Number(this.requestedAmountPLN ?? this.totalGrossAmount) || 0) : 0;
     }
     if (this.requestType === 'DELEGATION_SETTLEMENT') {
+      if (this.delegationCorrected && this.delegationCorrectedAmount !== undefined) {
+        return Number(this.delegationCorrectedAmount) || 0;
+      }
       return Number(this.delegationTotalAmount ?? this.totalGrossAmount) || 0;
     }
     if (this.documents && this.documents.length > 0) {

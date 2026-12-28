@@ -19,6 +19,10 @@ import { FinancesService } from '../../../services/finances.service';
 import { FinancesNavigationService } from '../../../services/finances-navigation.service';
 import { AppService } from '../../../app.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
+import {
+  RequestStatusActionModalComponent,
+  RequestStatusActionModalResult
+} from '../requestStatusActionModal.component';
 import { buildRequestRouteCommands } from '../utils/request-route.util';
 
 @Component({
@@ -121,6 +125,48 @@ export class ManageRequestsPage implements OnInit {
     return this.requestsService.getFundingPresetEntries();
   }
 
+  private get requestsForFundingOptions(): FinancialRequest[] {
+    return this.allRequests.filter((req) => {
+      if (this.selectedType !== 'ALL' && req.requestType !== this.selectedType) {
+        return false;
+      }
+      if (this.selectedYear !== 'ALL') {
+        const reqYear = req.year || (req.createdAt ? new Date(req.createdAt).getFullYear() : null);
+        if (reqYear !== Number(this.selectedYear)) {
+          return false;
+        }
+      }
+      if (this.selectedStatus === 'ACTION_REQUIRED') {
+        const isActionable =
+          (this.canManage && (req.status === 'SUBMITTED' || req.status === 'IN_REVIEW')) ||
+          (this.canAccessPayouts && req.status === 'APPROVED');
+        if (!isActionable) return false;
+      } else if (this.selectedStatus !== 'ALL' && req.status !== this.selectedStatus) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  public get visibleFundingPresetEntries(): FieldPresetLabelEntry[] {
+    const entries = this.fundingPresetEntries;
+    if (entries.length === 0) return [];
+    const pool = this.requestsForFundingOptions;
+    return entries.filter(
+      (entry) =>
+        entry.id === this.selectedFundingSource ||
+        pool.some((req) => this.matchesFundingEntry(req, entry.id))
+    );
+  }
+
+  public get hasOtherFundingOption(): boolean {
+    if (this.selectedFundingSource === this.FUNDING_OTHER_FILTER) return true;
+    if (this.fundingPresetEntries.length === 0) return false;
+    return this.requestsForFundingOptions.some((req) =>
+      this.matchesFundingEntry(req, this.FUNDING_OTHER_FILTER)
+    );
+  }
+
   public getFundingPresetDisplay(entry: FieldPresetLabelEntry): string {
     return resolveFieldPresetLabel(entry?.label, this.translate.currentLang || this.appService.currentLanguage || 'pl');
   }
@@ -132,11 +178,11 @@ export class ManageRequestsPage implements OnInit {
     );
   }
 
-  private matchesFundingFilter(req: FinancialRequest): boolean {
-    if (this.selectedFundingSource === 'ALL') return true;
+  private matchesFundingEntry(req: FinancialRequest, fundingId: string): boolean {
+    if (fundingId === 'ALL') return true;
     const entries = this.fundingPresetEntries;
     if (entries.length === 0) return true;
-    if (this.selectedFundingSource === this.FUNDING_OTHER_FILTER) {
+    if (fundingId === this.FUNDING_OTHER_FILTER) {
       return !entries.some(entry => {
         if (entry.id && req.sourceOfFundingPresetId && req.sourceOfFundingPresetId === entry.id) {
           return true;
@@ -144,7 +190,7 @@ export class ManageRequestsPage implements OnInit {
         return matchesLocalizedPresetLabel(req.sourceOfFunding, entry.label);
       });
     }
-    const matchedPreset = entries.find(entry => entry.id === this.selectedFundingSource);
+    const matchedPreset = entries.find(entry => entry.id === fundingId);
     if (!matchedPreset) {
       return true;
     }
@@ -160,6 +206,10 @@ export class ManageRequestsPage implements OnInit {
       }
     }
     return matchesLocalizedPresetLabel(req.sourceOfFunding, matchedPreset.label);
+  }
+
+  private matchesFundingFilter(req: FinancialRequest): boolean {
+    return this.matchesFundingEntry(req, this.selectedFundingSource);
   }
 
   private calculatePaidSumByCurrency(currency: string): number {
@@ -477,67 +527,53 @@ export class ManageRequestsPage implements OnInit {
     if (event) event.stopPropagation();
     if (!this.canManage) return;
 
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('REQUESTS.MANAGE_PANEL.APPROVE_HEADER') || 'Approve Request',
-      message: `${this.translate.instant('REQUESTS.MANAGE_PANEL.APPROVE_CONFIRM')} ${req.displayId}?`,
-      inputs: [
-        {
-          name: 'comment',
-          type: 'text',
-          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.OPTIONAL_COMMENT') || 'Optional approval note'
-        }
-      ],
-      buttons: [
-        {
-          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
-          role: 'cancel'
-        },
-        {
-          text: this.translate.instant('REQUESTS.STATUSES.APPROVED') || 'Approve',
-          handler: async (data) => {
-            const comment = (data.comment || '').trim();
-            await this.executeStatusChange(req.requestId, 'APPROVED', comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED');
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: RequestStatusActionModalComponent,
+      componentProps: { request: req, mode: 'APPROVE' }
     });
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onDidDismiss<RequestStatusActionModalResult>();
+    if (role !== 'confirm' || !data) return;
+
+    if (req.requestType === 'DELEGATION_SETTLEMENT') {
+      const extraUpdates: Partial<FinancialRequest> = data.delegationCorrected
+        ? {
+            delegationCorrected: true,
+            delegationCorrectedAmount: data.delegationCorrectedAmount,
+            delegationCorrectionNote: data.delegationCorrectionNote
+          }
+        : {
+            delegationCorrected: false
+          };
+
+      const historyNote =
+        data.comment ||
+        (data.delegationCorrected && data.delegationCorrectionNote) ||
+        'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED';
+      await this.executeStatusChange(req.requestId, 'APPROVED', historyNote, undefined, undefined, undefined, extraUpdates);
+      return;
+    }
+
+    await this.executeStatusChange(
+      req.requestId,
+      'APPROVED',
+      data.comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED'
+    );
   }
 
   public async promptRequestChanges(req: FinancialRequest, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (!this.canManage) return;
 
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUEST_CHANGES_HEADER') || 'Request Changes',
-      message: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUEST_CHANGES_DESC') || 'Provide clear instructions for what needs to be changed by the applicant:',
-      inputs: [
-        {
-          name: 'remarks',
-          type: 'textarea',
-          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.REQUIRED_CHANGES_PLACEHOLDER') || 'Explain required modifications...'
-        }
-      ],
-      buttons: [
-        {
-          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
-          role: 'cancel'
-        },
-        {
-          text: this.translate.instant('REQUESTS.MANAGE_PANEL.SEND_REQUEST_CHANGES') || 'Request Changes',
-          handler: async (data) => {
-            const remarks = (data.remarks || '').trim();
-            if (!remarks) {
-              this.showToast('REQUESTS.MANAGE_PANEL.REMARKS_REQUIRED', 'warning');
-              return false;
-            }
-            await this.executeStatusChange(req.requestId, 'CHANGES_REQUESTED', remarks, remarks);
-            return true;
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: RequestStatusActionModalComponent,
+      componentProps: { request: req, mode: 'CHANGES_REQUESTED' }
     });
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onDidDismiss<RequestStatusActionModalResult>();
+    if (role !== 'confirm' || !data || !data.comment) return;
+
+    await this.executeStatusChange(req.requestId, 'CHANGES_REQUESTED', data.comment, data.comment);
   }
 
   public async promptMarkPaid(req: FinancialRequest, event?: Event): Promise<void> {
@@ -567,37 +603,15 @@ export class ManageRequestsPage implements OnInit {
     if (event) event.stopPropagation();
     if (!this.canManage) return;
 
-    const alert = await this.alertCtrl.create({
-      header: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECT_HEADER') || 'Reject Request',
-      message: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECT_DESC') || 'Provide the rejection reason for the applicant:',
-      inputs: [
-        {
-          name: 'reason',
-          type: 'textarea',
-          placeholder: this.translate.instant('REQUESTS.MANAGE_PANEL.REJECTION_REASON_PLACEHOLDER') || 'Enter rejection reason...'
-        }
-      ],
-      buttons: [
-        {
-          text: this.translate.instant('COMMON.CANCEL') || 'Cancel',
-          role: 'cancel'
-        },
-        {
-          text: this.translate.instant('REQUESTS.STATUSES.REJECTED') || 'Reject',
-          role: 'destructive',
-          handler: async (data) => {
-            const reason = (data.reason || '').trim();
-            if (!reason) {
-              this.showToast('REQUESTS.MANAGE_PANEL.REASON_REQUIRED', 'warning');
-              return false;
-            }
-            await this.executeStatusChange(req.requestId, 'REJECTED', reason, reason);
-            return true;
-          }
-        }
-      ]
+    const modal = await this.modalCtrl.create({
+      component: RequestStatusActionModalComponent,
+      componentProps: { request: req, mode: 'REJECTED' }
     });
-    await alert.present();
+    await modal.present();
+    const { data, role } = await modal.onDidDismiss<RequestStatusActionModalResult>();
+    if (role !== 'confirm' || !data || !data.comment) return;
+
+    await this.executeStatusChange(req.requestId, 'REJECTED', data.comment, data.comment);
   }
 
   private canEditFinances(): boolean {
@@ -617,17 +631,27 @@ export class ManageRequestsPage implements OnInit {
     comment?: string,
     adminRemarks?: string,
     paymentConfirmationAttachment?: AttachmentFile,
-    paymentConfirmationAttachments?: AttachmentFile[]
+    paymentConfirmationAttachments?: AttachmentFile[],
+    extraUpdates?: Partial<FinancialRequest>
   ): Promise<void> {
     try {
-      const updated = await this.requestsService.updateRequestStatus(
-        requestId,
-        newStatus,
-        comment,
-        adminRemarks,
-        paymentConfirmationAttachment,
-        paymentConfirmationAttachments
-      );
+      const updated = extraUpdates
+        ? await this.requestsService.updateRequestStatusWithUpdates(requestId, {
+            status: newStatus,
+            comment,
+            adminRemarks,
+            paymentConfirmationAttachment,
+            paymentConfirmationAttachments,
+            ...extraUpdates
+          })
+        : await this.requestsService.updateRequestStatus(
+            requestId,
+            newStatus,
+            comment,
+            adminRemarks,
+            paymentConfirmationAttachment,
+            paymentConfirmationAttachments
+          );
       await this.loadRequests();
       if (newStatus === 'APPROVED' && updated?.requestType === 'ADVANCE_PAYMENT' && this.canEditFinances()) {
         const reqYear = Number(updated.year) || new Date().getFullYear();

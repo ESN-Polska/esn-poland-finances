@@ -1302,6 +1302,40 @@ test('sourceOfFundingPresets inherit access from linked positionPresets (OR, dis
     0
   );
 
+  // Disabled RESTRICTED presets (e.g. vacant positions/sources) may have empty rules
+  const vacantHiddenPos = {
+    id: 'pos-vacant',
+    label: { pl: 'Wakat', en: 'Vacant' },
+    enabled: false,
+    visibility: 'RESTRICTED' as const,
+    rolePatterns: [],
+    usernames: []
+  };
+  const vacantHiddenFund = {
+    id: 'fund-vacant',
+    label: { pl: 'Ukryte źródło', en: 'Hidden source' },
+    enabled: false,
+    visibility: 'RESTRICTED' as const,
+    rolePatterns: [],
+    usernames: [],
+    positionPresetIds: []
+  };
+  const validHiddenEmpty = new Configurations({
+    PK: '1',
+    requestsConfig: {
+      maxDocumentsPerRequest: 30,
+      maxFinancialAmount: 10000000,
+      positionPresets: [vacantHiddenPos],
+      sourceOfFundingPresets: [vacantHiddenFund]
+    }
+  });
+  assert.equal(
+    validHiddenEmpty.validate().filter(e => e.includes('.rules')).length,
+    0
+  );
+  assert.equal(matchesFieldPreset({ extendedRoles: ['PL:country-treasurer'] }, vacantHiddenPos), false);
+  assert.equal(matchesFieldPreset({ extendedRoles: ['PL:country-treasurer'] }, vacantHiddenFund), false);
+
   // GET /configurations resolves availableSourceOfFundingPresets using positionPresets and hides raw rules
   const env = createMockAwsEnvironment();
   try {

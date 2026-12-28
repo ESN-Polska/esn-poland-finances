@@ -13,6 +13,7 @@ import { MergeTicketsPdfModalComponent } from './review/merge-tickets-pdf-modal/
 import { ManageRequestsPage } from './manage/manage-requests.page';
 import { StatusCommentPipe } from './pipes/status-comment.pipe';
 import { MarkPaidModalComponent } from './markPaidModal.component';
+import { RequestStatusActionModalComponent } from './requestStatusActionModal.component';
 import { RequestStatusStepperComponent } from './components/request-status-stepper/request-status-stepper.component';
 import { PayoutsPage } from './payouts/payouts.page';
 import { BankExportModalComponent } from './payouts/bank-export-modal/bank-export-modal.component';
@@ -30,6 +31,7 @@ import { FinanceNumberPipe } from '../finances/pipes/finance-number.pipe';
     ManageRequestsPage,
     StatusCommentPipe,
     MarkPaidModalComponent,
+    RequestStatusActionModalComponent,
     RequestStatusStepperComponent,
     PayoutsPage,
     BankExportModalComponent,

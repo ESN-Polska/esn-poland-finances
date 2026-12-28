@@ -1682,6 +1682,7 @@ class ConfigurationsRC extends ResourceController {
       'rulesRevisionDate',
       'delegationSettlementSheetURL',
       'delegationInstructionsURL',
+      'oauthRolesSpreadsheetURL',
       'guestAccessEnabled',
       'guestAccessAllowedRequestTypes',
       'guestAccessDefaultExpirationDays',
@@ -1870,6 +1871,7 @@ class ConfigurationsRC extends ResourceController {
     const resourceFields = [
       'delegationSettlementSheetURL',
       'delegationInstructionsURL',
+      'oauthRolesSpreadsheetURL',
       'termsOfServiceURL',
       'privacyPolicyURL'
     ];

@@ -81,6 +81,9 @@
       <div class="decision-amount-box">
         <span class="amount-title">{{ 'REQUESTS.TOTAL_GROSS' | translate }}</span>
         <ng-container *ngIf="!request.isMixedCurrency()">
+          <div class="corrected-orig-val" *ngIf="request.hasDelegationAmountCorrection()">
+            {{ request.delegationTotalAmount | number:'1.2-2' }} PLN
+          </div>
           <div class="amount-val-group">
             <span class="amount-val">{{ request.totalGrossAmount | number:'1.2-2' }}</span>
             <span class="amount-curr">{{ request.currency }}</span>
@@ -555,19 +558,39 @@
               <ion-icon name="airplane-outline"></ion-icon>
               <h3>{{ 'REQUESTS.DELEGATION_DETAILS' | translate }}</h3>
             </div>
+            <span
+              class="corrected-chip"
+              *ngIf="request.delegationCorrected"
+              [title]="request.delegationCorrectedAt ? ('REQUESTS.DELEGATION_CORRECTION.BADGE_DATE' | translate:{ date: (request.delegationCorrectedAt | appDate) }) : ''"
+            >
+              {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+            </span>
           </div>
           <div class="info-grid">
-            <div class="info-cell">
+            <div class="info-cell full-width">
               <span class="cell-lbl">{{ 'REQUESTS.DELEGATION_TOTAL_SETTLEMENT' | translate }}</span>
               <div class="copy-field-row">
-                <span class="cell-val font-semibold">{{ (request.delegationTotalAmount ?? request.totalGrossAmount) | number:'1.2-2' }} PLN</span>
+                <span class="corrected-orig-val" *ngIf="request.hasDelegationAmountCorrection()">
+                  {{ request.delegationTotalAmount | number:'1.2-2' }} PLN
+                </span>
+                <span class="corrected-arrow" *ngIf="request.hasDelegationAmountCorrection()">→</span>
+                <span class="cell-val font-semibold">{{ request.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
                 <button
                   class="copy-mini-btn"
-                  (click)="copyToClipboard((request.delegationTotalAmount ?? request.totalGrossAmount ?? 0) + '', 'delegation_total')"
+                  (click)="copyToClipboard(request.getGrossAmountPLN() + '', 'delegation_total')"
                   [title]="'COMMON.COPY' | translate"
                 >
                   <ion-icon [name]="copiedField === 'delegation_total' ? 'checkmark-outline' : 'copy-outline'"></ion-icon>
                 </button>
+              </div>
+            </div>
+            <div class="info-cell full-width" *ngIf="request.delegationCorrected && (request.delegationCorrectionNote || request.delegationCorrectedAt)">
+              <div class="delegation-correction-banner">
+                <ion-icon name="information-circle-outline"></ion-icon>
+                <div class="correction-banner-body">
+                  <strong>{{ 'REQUESTS.DELEGATION_CORRECTION.BANNER_TITLE' | translate }}: </strong>
+                  <span>{{ request.delegationCorrectionNote || ('REQUESTS.DELEGATION_CORRECTION.AMOUNT_UPDATED_ONLY' | translate) }}</span>
+                </div>
               </div>
             </div>
             <div class="info-cell full-width" *ngIf="request.delegationFormAttachment">

@@ -237,3 +237,29 @@ body.dark {
     }
   }
 }
+
+.spreadsheetLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  color: var(--ion-color-primary, #0055b8);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  ion-icon {
+    font-size: 0.95rem;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .spreadsheetLink {
+    color: #38bdf8;
+  }
+}

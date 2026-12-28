@@ -1159,6 +1159,7 @@
       grid-column: 1 / -1;
       grid-row: 2;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: flex-end;
       gap: 8px;
@@ -1166,20 +1167,20 @@
       margin-top: 4px;
 
       .payoutsHeaderBtn {
-        flex: 1 1 auto;
-        min-width: 0;
-        height: 36px;
+        flex: 1 0 auto;
+        height: 38px;
         font-size: 0.84rem;
         font-weight: 600;
         --border-radius: 8px;
-        --padding-start: 12px;
-        --padding-end: 12px;
+        --padding-start: 14px;
+        --padding-end: 14px;
         margin: 0;
         white-space: nowrap;
 
         ion-icon {
           font-size: 1.05rem;
           margin-right: 6px;
+          flex-shrink: 0;
         }
 
         .headerBadge {
@@ -1187,12 +1188,13 @@
           border-radius: 10px;
           font-size: 0.72rem;
           padding: 2px 6px;
+          flex-shrink: 0;
         }
       }
 
       .exportBtn {
-        flex: 0 0 auto;
-        height: 36px;
+        flex: 1 0 auto;
+        height: 38px;
         font-size: 0.82rem;
         font-weight: 500;
         --border-radius: 8px;
@@ -1310,5 +1312,44 @@ body.dark {
   .fundingPill {
     background: rgba(148, 163, 184, 0.16) !important;
     color: #e2e8f0 !important;
+  }
+
+  .correctedRequestChip {
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.15);
+    border-color: rgba(56, 189, 248, 0.38);
+  }
+}
+
+.statusStack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.correctedRequestChip {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--ion-color-primary-shade, #0284c7);
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+  border: 1px solid rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.35);
+  white-space: nowrap;
+}
+
+.origCrossedSmall {
+  font-size: 0.72rem;
+  color: var(--text-medium, #64748b);
+  text-decoration: line-through;
+  line-height: 1.1;
+
+  &.inlineOrigCrossed {
+    font-size: 0.85em;
+    font-weight: 500;
+    margin-right: 6px;
   }
 }
