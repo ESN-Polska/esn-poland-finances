@@ -87,7 +87,7 @@ export class BankTransactionRecord extends Resource {
   /** Signed amount: positive = Inflow, negative = Outflow */
   amount: number;
   direction: BankTransactionDirection;
-  balanceAfter: number;
+  balanceAfter?: number;
   statementSequenceNumber: number;
 
   reconciliationStatus: TransactionReconciliationStatus;
@@ -181,7 +181,11 @@ export class BankTransactionRecord extends Resource {
 
     this.amount = this.clean(x.amount, Number, 0);
     this.direction = this.amount >= 0 ? 'INFLOW' : 'OUTFLOW';
-    this.balanceAfter = this.clean(x.balanceAfter, Number, 0);
+    if (x.balanceAfter !== undefined && x.balanceAfter !== null && x.balanceAfter !== '' && !isNaN(Number(x.balanceAfter))) {
+      this.balanceAfter = Number(x.balanceAfter);
+    } else {
+      this.balanceAfter = undefined;
+    }
     this.statementSequenceNumber = this.clean(x.statementSequenceNumber, Number, 0);
 
     this.settlements = Array.isArray(x.settlements)
@@ -548,9 +552,18 @@ export function validateCashDeskLedgerInvariants(params: {
         endingBalance: opening
       };
     }
+    if (Math.abs(Number(c.amount) || 0) <= 0.005) {
+      return {
+        ok: false,
+        code: 'CASH_INVALID_OPERATION',
+        message: 'Cash transaction amount must be non-zero.',
+        balancesById: {},
+        endingBalance: opening
+      };
+    }
     const parsed = parseCashOperationNumber(c.cashOperationNumber);
     const expectedKind: 'KP' | 'KW' = Number(c.amount) >= 0 ? 'KP' : 'KW';
-    if (!parsed || parsed.kind !== expectedKind) {
+    if (!parsed || parsed.kind !== expectedKind || parsed.year !== targetYear) {
       return {
         ok: false,
         code: 'CASH_INVALID_OPERATION',

@@ -87,7 +87,9 @@ import {
   getAuthenticatedUser,
   getNormalizedHttpMethod,
   hasAnyFinancesReadPermission,
+  hasAnyFinancesSubtabAccess,
   hasFinancesViewAllAccess,
+  hasFinancesWriteAccess,
   isUserBlocked,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
@@ -98,6 +100,7 @@ import {
   syncDelegationToAdvances,
   syncDelegationToTransaction,
   unlinkDeletedAdvanceFromDelegations,
+  unlinkDeletedAdvanceFromDocuments,
   unlinkDeletedDelegationFromDocuments
 } from '../services/financesSync';
 import { cleanupRemovedAttachmentsFromS3, isS3KeyUploadedByUser, subledgerContainsS3Key } from '../services/attachmentCleanup';
@@ -162,6 +165,7 @@ class FinancialSubledgersRC extends ResourceController {
     const isReadMethod = httpMethod === 'GET';
 
     const typeParam = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
+    const bodyType = (this.body as any)?.subledgerType;
     const isPortalRead =
       isReadMethod &&
       !this.user.isGuest &&
@@ -175,13 +179,14 @@ class FinancialSubledgersRC extends ResourceController {
       !isReadMethod &&
       !this.user.isGuest &&
       (typeParam === 'my_advances_settlement' ||
-        (this.body as any)?.subledgerType === 'my_advances_settlement');
+        bodyType === 'my_advances_settlement');
 
     const canView =
       hasFinancesViewAllAccess(this.user) ||
       isPortalRead ||
       isMyAdvanceSettlementWrite ||
-      (isReadMethod && this.canReadSubledgerType(typeParam));
+      (isReadMethod && this.canReadSubledgerType(typeParam)) ||
+      (!isReadMethod && hasFinancesWriteAccess(this.user));
 
     if (!canView) {
       this.returnStatusCode = 403;
@@ -189,7 +194,28 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     if (!isReadMethod && !isMyAdvanceSettlementWrite) {
-      this.assertWriteAccess(this.subledgerTypeToScope(typeParam));
+      if (!hasAnyFinancesSubtabAccess(this.user)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden - write access required');
+      }
+      const cleanTypeParam = typeof typeParam === 'string' ? typeParam.trim() : '';
+      const cleanBodyType = typeof bodyType === 'string' ? bodyType.trim() : '';
+      if (cleanTypeParam && cleanBodyType && cleanTypeParam.toLowerCase() !== cleanBodyType.toLowerCase()) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Subledger type mismatch between path/query and body');
+      }
+      const targetWriteType = cleanBodyType || cleanTypeParam;
+      if (targetWriteType) {
+        const writeScope = this.subledgerTypeToScope(targetWriteType);
+        if (!writeScope) {
+          this.returnStatusCode = 400;
+          throw new HandledError(`Unsupported or non-writable subledgerType: ${targetWriteType}`);
+        }
+        this.assertWriteAccess(writeScope);
+      } else if (httpMethod !== 'DELETE') {
+        this.returnStatusCode = 400;
+        throw new HandledError('subledgerType is required');
+      }
     }
   }
 
@@ -217,7 +243,6 @@ class FinancialSubledgersRC extends ResourceController {
       case 'compensations':
         return 'DOCUMENTS';
       case 'reconciliation':
-      case 'summary_counters':
         return 'BUDGET';
       default:
         return undefined;
@@ -1453,7 +1478,6 @@ class FinancialSubledgersRC extends ResourceController {
       this.user?.isAuditor ||
       this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
       this.user?.hasPermission(AppPermission.FINANCES.VIEW_ALL);
-      this.user?.hasPermission(AppPermission.FINANCES.MANAGE);
     if (!isBroadReader && !this.canReadSubledgerType(item.subledgerType)) {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden - insufficient finances permissions');
@@ -1702,7 +1726,16 @@ class FinancialSubledgersRC extends ResourceController {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden');
     }
-    const sanitized = this.sanitizeDelegationForOwner(existing);
+    const ownedAdvanceIds = new Set<string>();
+    if (existing.paymentOrigin === 'ADVANCE' && existing.linkedAdvanceId) {
+      const adv = await ddb
+        .get({ TableName: DDB_TABLES.subledgers, Key: { id: String(existing.linkedAdvanceId) } })
+        .catch(() => null);
+      if (adv?.id && adv.subledgerType === 'advances' && isAdvanceOwnedByUser(adv, this.user)) {
+        ownedAdvanceIds.add(String(adv.id));
+      }
+    }
+    const sanitized = this.sanitizeDelegationForOwner(existing, ownedAdvanceIds);
     await this.signDelegationAttachments(sanitized);
     return sanitized;
   }
@@ -2044,15 +2077,31 @@ class FinancialSubledgersRC extends ResourceController {
       settlementRequest: nextSr,
       updatedAt: now
     };
-    await ddb.update({
-      TableName: DDB_TABLES.subledgers,
-      Key: { id: advanceId },
-      UpdateExpression: 'SET settlementRequest = :sr, updatedAt = :now',
-      ExpressionAttributeValues: {
-        ':sr': nextSr,
-        ':now': now
+    const hasExpectedUpdatedAt = existing.updatedAt !== undefined && existing.updatedAt !== null;
+    try {
+      await ddb.update({
+        TableName: DDB_TABLES.subledgers,
+        Key: { id: advanceId },
+        UpdateExpression: 'SET settlementRequest = :sr, updatedAt = :now',
+        ConditionExpression: hasExpectedUpdatedAt
+          ? 'attribute_exists(id) AND updatedAt = :expectedUpdatedAt'
+          : 'attribute_exists(id) AND attribute_not_exists(updatedAt)',
+        ExpressionAttributeValues: {
+          ':sr': nextSr,
+          ':now': now,
+          ...(hasExpectedUpdatedAt ? { ':expectedUpdatedAt': existing.updatedAt } : {})
+        }
+      });
+    } catch (err: any) {
+      if (
+        err?.name === 'ConditionalCheckFailedException' ||
+        err?.code === 'ConditionalCheckFailedException'
+      ) {
+        this.returnStatusCode = 409;
+        throw new HandledError('Advance settlement was updated concurrently. Please reload and try again.');
       }
-    });
+      throw err;
+    }
     await this.cleanupRemovedSubledgerAttachments(existing, updatedItem, advanceId);
 
     await writeAuditLog(ddb, {
@@ -2225,16 +2274,32 @@ class FinancialSubledgersRC extends ResourceController {
       settlementRequest: nextSr,
       updatedAt: now
     };
-    await ddb.update({
-      TableName: DDB_TABLES.subledgers,
-      Key: { id: advanceId },
-      UpdateExpression: 'SET settlementRequest = :sr, recipientEmail = :re, updatedAt = :now',
-      ExpressionAttributeValues: {
-        ':sr': nextSr,
-        ':re': nextRecipientEmail,
-        ':now': now
+    const hasExpectedUpdatedAt = existing.updatedAt !== undefined && existing.updatedAt !== null;
+    try {
+      await ddb.update({
+        TableName: DDB_TABLES.subledgers,
+        Key: { id: advanceId },
+        UpdateExpression: 'SET settlementRequest = :sr, recipientEmail = :re, updatedAt = :now',
+        ConditionExpression: hasExpectedUpdatedAt
+          ? 'attribute_exists(id) AND updatedAt = :expectedUpdatedAt'
+          : 'attribute_exists(id) AND attribute_not_exists(updatedAt)',
+        ExpressionAttributeValues: {
+          ':sr': nextSr,
+          ':re': nextRecipientEmail,
+          ':now': now,
+          ...(hasExpectedUpdatedAt ? { ':expectedUpdatedAt': existing.updatedAt } : {})
+        }
+      });
+    } catch (err: any) {
+      if (
+        err?.name === 'ConditionalCheckFailedException' ||
+        err?.code === 'ConditionalCheckFailedException'
+      ) {
+        this.returnStatusCode = 409;
+        throw new HandledError('Advance settlement was updated concurrently. Please reload and try again.');
       }
-    });
+      throw err;
+    }
 
     let emailSent = false;
     if (recipientEmail && recipientEmail.includes('@') && templateName) {
@@ -2627,9 +2692,18 @@ class FinancialSubledgersRC extends ResourceController {
     }
 
     const resolvedWriteType = String(bodyType || typeParam || '').trim();
-    this.assertWriteAccess(this.subledgerTypeToScope(resolvedWriteType));
+    const writeScope = this.subledgerTypeToScope(resolvedWriteType);
+    if (!writeScope) {
+      this.returnStatusCode = 400;
+      throw new HandledError(`Unsupported or non-writable subledgerType: ${resolvedWriteType || '(empty)'}`);
+    }
+    this.assertWriteAccess(writeScope);
     const record = this.body;
-    if (record && !record.subledgerType && typeof typeParam === 'string' && typeParam.trim()) {
+    if (!record || typeof record !== 'object') {
+      this.returnStatusCode = 400;
+      throw new HandledError('Request body is required');
+    }
+    if (!record.subledgerType && typeof typeParam === 'string' && typeParam.trim()) {
       record.subledgerType = typeParam.trim();
     }
 
@@ -2695,6 +2769,14 @@ class FinancialSubledgersRC extends ResourceController {
       ? await ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: record.id } }).catch(() => null)
       : null;
 
+    if (
+      existing?.subledgerType &&
+      String(existing.subledgerType).trim().toLowerCase() !== String(record.subledgerType || '').trim().toLowerCase()
+    ) {
+      this.returnStatusCode = 403;
+      throw new HandledError('Cannot overwrite a record of a different subledgerType');
+    }
+
     this.assertValidIncomingSubledgerKeys(record, existing);
 
     if (record.subledgerType === 'grants') {
@@ -2723,6 +2805,28 @@ class FinancialSubledgersRC extends ResourceController {
         assertYearOpenForMutation(this.configurations, Number(record.year || new Date().getFullYear()), (s) => {
           this.returnStatusCode = s;
         });
+      }
+      const prevDeactRaw = existing?.deactivatedAtYear;
+      const nextDeactRaw = record.deactivatedAtYear;
+      const prevDeact =
+        prevDeactRaw !== undefined && prevDeactRaw !== null && String(prevDeactRaw).trim() !== ''
+          ? Number(prevDeactRaw)
+          : undefined;
+      const nextDeact =
+        nextDeactRaw !== undefined && nextDeactRaw !== null && String(nextDeactRaw).trim() !== ''
+          ? Number(nextDeactRaw)
+          : undefined;
+      if (nextDeact !== prevDeact) {
+        if (nextDeact !== undefined && Number.isFinite(nextDeact)) {
+          assertYearOpenForMutation(this.configurations, nextDeact, (s) => {
+            this.returnStatusCode = s;
+          });
+        }
+        if (prevDeact !== undefined && Number.isFinite(prevDeact)) {
+          assertYearOpenForMutation(this.configurations, prevDeact, (s) => {
+            this.returnStatusCode = s;
+          });
+        }
       }
     } else if (record.subledgerType !== 'section_profile') {
       assertYearOpenForMutation(this.configurations, Number(record.year || existing?.year), (s) => {
@@ -3152,7 +3256,10 @@ class FinancialSubledgersRC extends ResourceController {
         transactionsTable: DDB_TABLES.transactions,
         payoutTxLinks: grantObj.payoutTxLinks,
         grantCurrency: grantObj.currency,
-        existingLinks: prevGrant?.payoutTxLinks
+        existingLinks: prevGrant?.payoutTxLinks,
+        onStatusCode: (s) => {
+          this.returnStatusCode = s;
+        }
       });
       grantObj.payoutTxLinks = resolvedPayouts.payoutTxLinks;
 
@@ -3464,6 +3571,7 @@ class FinancialSubledgersRC extends ResourceController {
   protected async deleteResource(): Promise<any> {
     this.assertWriteAccess();
     const id = (this.pathParameters as any)?.id;
+    const typeParam = (this.pathParameters as any)?.type || (this.queryParams as any)?.type;
     if (!id) {
       this.returnStatusCode = 400;
       throw new HandledError('Record ID required');
@@ -3474,8 +3582,20 @@ class FinancialSubledgersRC extends ResourceController {
       Key: { id }
     }).catch(() => null);
 
-    if (existing?.subledgerType) {
-      this.assertWriteAccess(this.subledgerTypeToScope(existing.subledgerType));
+    if (existing) {
+      const existingScope = this.subledgerTypeToScope(existing.subledgerType);
+      if (!existingScope) {
+        this.returnStatusCode = 403;
+        throw new HandledError(`Forbidden - non-writable subledgerType: ${existing.subledgerType || 'unknown'}`);
+      }
+      this.assertWriteAccess(existingScope);
+      if (
+        typeParam &&
+        String(typeParam).trim().toLowerCase() !== String(existing.subledgerType).trim().toLowerCase()
+      ) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Subledger type mismatch');
+      }
     }
 
     if (existing && existing.subledgerType === 'grants') {
@@ -3559,6 +3679,45 @@ class FinancialSubledgersRC extends ResourceController {
       }
     }
 
+    let advanceExtraDocYears: number[] = [];
+    if (existing && existing.subledgerType === 'advances') {
+      const [rawDocsForAdv, rawDelsForAdv] = await Promise.all([
+        ddb.scan({ TableName: DDB_TABLES.documents }).catch(() => []),
+        querySubledgersByType(ddb, DDB_TABLES.subledgers, 'delegations').catch(() => [])
+      ]);
+      const activeDocsReferencingAdv = (rawDocsForAdv || []).filter(
+        (d: any) =>
+          d?.status !== 'CANCELLED' &&
+          d?.status !== 'DRAFT' &&
+          d?.paymentOrigin === 'ADVANCE' &&
+          (d?.linkedAdvanceId === existing.id || d?.advanceId === existing.id)
+      );
+      const delsReferencingAdv = (rawDelsForAdv || []).filter(
+        (d: any) =>
+          d?.paymentOrigin === 'ADVANCE' &&
+          d?.linkedAdvanceId === existing.id
+      );
+      for (const d of activeDocsReferencingAdv) {
+        if (d?.year && this.configurations?.isYearClosed?.(Number(d.year))) {
+          this.returnStatusCode = 409;
+          throw new HandledError(
+            `Cannot delete advance referenced by document in closed fiscal year (${d.year}).`
+          );
+        }
+      }
+      for (const d of delsReferencingAdv) {
+        if (d?.year && this.configurations?.isYearClosed?.(Number(d.year))) {
+          this.returnStatusCode = 409;
+          throw new HandledError(
+            `Cannot delete advance referenced by delegation in closed fiscal year (${d.year}).`
+          );
+        }
+      }
+      advanceExtraDocYears = activeDocsReferencingAdv
+        .map((d: any) => Number(d?.year))
+        .filter((y: number) => Number.isFinite(y) && y > 1990);
+    }
+
     await ddb.delete({
       TableName: DDB_TABLES.subledgers,
       Key: { id }
@@ -3593,7 +3752,8 @@ class FinancialSubledgersRC extends ResourceController {
       const deletedAdv = new AdvanceRecord(existing);
       await Promise.all([
         syncAdvanceToTransactions(ddb, DDB_TABLES, deletedAdv, null, this.configurations),
-        unlinkDeletedAdvanceFromDelegations(ddb, DDB_TABLES, deletedAdv, this.configurations)
+        unlinkDeletedAdvanceFromDelegations(ddb, DDB_TABLES, deletedAdv, this.configurations),
+        unlinkDeletedAdvanceFromDocuments(ddb, DDB_TABLES, deletedAdv, this.configurations, advanceExtraDocYears)
       ]);
     }
 
@@ -3628,7 +3788,12 @@ class FinancialSubledgersRC extends ResourceController {
         existing.subledgerType === 'advances'
       ) {
         const delYr = Number(existing.year);
-        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [delYr - 1, delYr, delYr + 1]);
+        await invalidateBudgetExecutionCache(ddb, DDB_TABLES, [
+          delYr - 1,
+          delYr,
+          delYr + 1,
+          ...advanceExtraDocYears
+        ]);
       } else if (
         existing.subledgerType === 'meetings' ||
         existing.subledgerType === 'transfers'

@@ -566,3 +566,76 @@ test('[REG-02 / REG-03 / REG-04 / REM-03 / REM-10.1] Scoped FINANCES.EXPORT & VI
     env.restore();
   }
 });
+
+test('PUT and DELETE on an open-year active document linked to a closed-year advance reject with 403', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedDocsFixture(env);
+    env.seedTable(TEST_TABLES.subledgers, [
+      {
+        id: 'adv_closed_2025',
+        subledgerType: 'advances',
+        year: 2025,
+        advanceNumber: '03/2025',
+        recipientName: 'Jan Kowalski',
+        payoutGrossAmount: 500,
+        currency: 'PLN',
+        isSettled: false
+      }
+    ]);
+    env.seedTable(TEST_TABLES.documents, [
+      {
+        id: 'doc_open_linked_closed_adv',
+        year: 2026,
+        documentType: 'COST',
+        status: 'PAID',
+        invoiceNumber: 'FV/2026/ADV25',
+        issuedOn: '2026-02-10',
+        grossAmount: 200,
+        netAmount: 200,
+        currency: 'PLN',
+        paymentOrigin: 'ADVANCE',
+        linkedAdvanceId: 'adv_closed_2025',
+        linkedAdvanceAmount: 200
+      }
+    ]);
+
+    const putRes = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc_open_linked_closed_adv',
+          year: 2026,
+          documentType: 'COST',
+          status: 'PAID',
+          invoiceNumber: 'FV/2026/ADV25',
+          issuedOn: '2026-02-10',
+          grossAmount: 250,
+          netAmount: 250,
+          currency: 'PLN',
+          paymentOrigin: 'ADVANCE',
+          linkedAdvanceId: 'adv_closed_2025',
+          linkedAdvanceAmount: 250
+        }
+      })
+    );
+    assert.equal(putRes.statusCode, 403);
+
+    const delRes = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/accounting-documents/doc_open_linked_closed_adv',
+        pathParameters: { id: 'doc_open_linked_closed_adv' },
+        user: { userId: 'fin-user' }
+      })
+    );
+    assert.equal(delRes.statusCode, 403);
+    assert.ok(env.getItem(TEST_TABLES.documents, 'doc_open_linked_closed_adv'));
+  } finally {
+    env.restore();
+  }
+});

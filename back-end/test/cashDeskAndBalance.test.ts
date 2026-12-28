@@ -56,6 +56,7 @@ import {
   buildCashVoucherPdfHtml,
   generateCashCountProtocolXlsxBuffer,
   generateCashReportXlsxBuffer,
+  generateCashVoucherXlsxBuffer,
   numberToWordsPln
 } from '../../front-end/src/app/tabs/finances/utils/cash-desk-documents-export.util';
 import { buildDocumentsZipPlan } from '../../front-end/src/app/tabs/finances/utils/documents-zip-export.util';
@@ -705,7 +706,7 @@ test('Balance calculation, Budget XLSX, and Full Cashflow XLSX incorporate cashD
   assert.ok(bSheet, 'Bilans i stan środków worksheet must exist');
   const bTexts = JSON.stringify(bSheet.getSheetValues());
   assert.match(bTexts, /Kasa gotówkowa \(PLN\)/);
-  assert.match(bTexts, /Rezerwy sekcji lokalnych/);
+  assert.match(bTexts, /Środki zarezerwowane na subkonta sekcji/);
   assert.match(bTexts, /Wolna nadwyżka operacyjna/);
 
   const { buffer: cBuf } = await generateFullCashflowXlsxBuffer({
@@ -894,4 +895,257 @@ test('Cash Desk generators (KP/KW, RK, Protocol 31.12) & ZIP plan adhere to styl
   const rkEntry = cashEntries.find((e) => e.inlineHtmlSpec?.kind === 'CASH_RK_XLSX');
   assert.ok(rkEntry && rkEntry.zipPath.includes('Raport_kasowy_RK_01_2026'));
   assert.equal(rkEntry?.recordNumber, 'RK nr 1/2026');
+});
+
+test('Cash Desk pre-release audit regressions: scoped exportAll, cross-year/zero validation, cross-year move balanceAfter refresh, BankTransactionRecord balanceAfter, and single-quote XLSX sheet names', async () => {
+  // new BankTransactionRecord({ ... }) without balanceAfter leaves balanceAfter === undefined
+  const bankTxWithoutBalance = new BankTransactionRecord({
+    id: 'b-no-bal',
+    year: 2026,
+    accountType: 'BANK',
+    amount: 100,
+    currency: 'PLN',
+    direction: 'INFLOW'
+  });
+  assert.equal(bankTxWithoutBalance.balanceAfter, undefined);
+
+  const env = createMockAwsEnvironment();
+  try {
+    seedCashDeskEnvironment(env);
+    const cfg = env.getItem(TEST_TABLES.configurations, '1');
+    cfg.customRoles.push({
+      id: 'role_bank_docs_export',
+      name: 'Bank + Docs Export',
+      userIds: ['bank-docs-exporter'],
+      permissions: [
+        AppPermission.FINANCES.EXPORT,
+        AppPermission.FINANCES.TRANSACTIONS_BANK,
+        AppPermission.FINANCES.DOCUMENTS
+      ]
+    });
+    env.seedTable(TEST_TABLES.configurations, [cfg]);
+    env.seedTable(TEST_TABLES.budgets, [
+      {
+        year: 2026,
+        status: 'ADOPTED',
+        openingBalances: { cashDeskPln: 200 },
+        categories: []
+      },
+      {
+        year: 2027,
+        status: 'DRAFT',
+        openingBalances: { cashDeskPln: 0 },
+        categories: []
+      }
+    ]);
+    env.seedTable(TEST_TABLES.transactions, [
+      {
+        id: 'bank-exp-1',
+        year: 2026,
+        accountType: 'BANK',
+        bookingDate: '2026-03-10',
+        amount: 400,
+        currency: 'PLN',
+        direction: 'INFLOW',
+        partyName: 'Client',
+        transferTitle: 'Bank transfer'
+      },
+      {
+        id: 'cash-kp-move',
+        year: 2026,
+        accountType: 'CASH',
+        source: 'CASH_DESK',
+        cashOperationNumber: 'KP 1/2026',
+        bookingDate: '2026-03-11',
+        operationDate: '2026-03-11',
+        amount: 300,
+        balanceAfter: 500,
+        currency: 'PLN',
+        direction: 'INFLOW',
+        partyName: 'Jan Kowalski',
+        transferTitle: 'Cash inflow'
+      },
+      {
+        id: 'cash-kw-after',
+        year: 2026,
+        accountType: 'CASH',
+        source: 'CASH_DESK',
+        cashOperationNumber: 'KW 1/2026',
+        bookingDate: '2026-03-15',
+        operationDate: '2026-03-15',
+        amount: -150,
+        balanceAfter: 350,
+        currency: 'PLN',
+        direction: 'OUTFLOW',
+        partyName: 'Shop',
+        transferTitle: 'Supplies'
+      }
+    ]);
+
+    // 1. FINANCES.EXPORT + TRANSACTIONS_BANK + DOCUMENTS (without TRANSACTIONS_CASH) calling exportAll=1 exports only BANK
+    const exportRes = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/cashflow-transactions/2026',
+        pathParameters: { year: '2026' },
+        queryStringParameters: { exportAll: '1', skipSign: '1' },
+        user: { userId: 'bank-docs-exporter' }
+      })
+    );
+    assert.equal(exportRes.statusCode, 200);
+    const exported = Array.isArray(exportRes.body) ? exportRes.body : JSON.parse(exportRes.body);
+    assert.equal(exported.length, 1);
+    assert.equal(exported[0].id, 'bank-exp-1');
+    assert.equal(exported.some((t: any) => isCashTransaction(t)), false);
+
+    // 2. Cross-year KP 99/2025 in year: 2026 rejected (400)
+    const crossYearKp = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/cashflow-transactions',
+        user: { userId: 'cashier-1' },
+        body: {
+          year: 2026,
+          accountType: 'CASH',
+          cashOperationNumber: 'KP 99/2025',
+          bookingDate: '2026-04-01',
+          operationDate: '2026-04-01',
+          amount: 100,
+          currency: 'PLN',
+          direction: 'INFLOW',
+          partyName: 'Test',
+          transferTitle: 'Cross-year KP'
+        }
+      })
+    );
+    assert.equal(crossYearKp.statusCode, 400);
+
+    // 3. amount: 0 cash entry rejected (400)
+    const zeroAmtCash = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/cashflow-transactions',
+        user: { userId: 'cashier-1' },
+        body: {
+          year: 2026,
+          accountType: 'CASH',
+          cashOperationNumber: 'KP 2/2026',
+          bookingDate: '2026-04-01',
+          operationDate: '2026-04-01',
+          amount: 0,
+          currency: 'PLN',
+          direction: 'INFLOW',
+          partyName: 'Test',
+          transferTitle: 'Zero amount'
+        }
+      })
+    );
+    assert.equal(zeroAmtCash.statusCode, 400);
+
+    // 4. Moving cash inflow out of 2026 into 2027 checks 2026 invariants (409 if negative when KW -250 exists)
+    env.seedTable(TEST_TABLES.transactions, [
+      {
+        id: 'cash-kw-heavy',
+        year: 2026,
+        accountType: 'CASH',
+        source: 'CASH_DESK',
+        cashOperationNumber: 'KW 2/2026',
+        bookingDate: '2026-03-20',
+        operationDate: '2026-03-20',
+        amount: -250,
+        balanceAfter: 100,
+        currency: 'PLN',
+        direction: 'OUTFLOW',
+        partyName: 'Shop 2',
+        transferTitle: 'Heavy outflow'
+      }
+    ]);
+    const moveOutNegRes = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/cashflow-transactions',
+        user: { userId: 'cashier-1' },
+        body: {
+          id: 'cash-kp-move',
+          year: 2027,
+          accountType: 'CASH',
+          cashOperationNumber: 'KP 1/2027',
+          bookingDate: '2027-01-05',
+          operationDate: '2027-01-05',
+          amount: 300,
+          currency: 'PLN',
+          direction: 'INFLOW',
+          partyName: 'Jan Kowalski',
+          transferTitle: 'Moved to 2027'
+        }
+      })
+    );
+    assert.equal(moveOutNegRes.statusCode, 409);
+
+    // Remove the heavy outflow so 2026 remains >= 0 (200 opening - 150 KW = 50), then move KP to 2027 -> 200 & refreshes balanceAfter on remaining 2026 row
+    env.getTableMap(TEST_TABLES.transactions).delete('cash-kw-heavy');
+    const moveOutOkRes = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/cashflow-transactions',
+        user: { userId: 'cashier-1' },
+        body: {
+          id: 'cash-kp-move',
+          year: 2027,
+          accountType: 'CASH',
+          cashOperationNumber: 'KP 1/2027',
+          bookingDate: '2027-01-05',
+          operationDate: '2027-01-05',
+          amount: 300,
+          currency: 'PLN',
+          direction: 'INFLOW',
+          partyName: 'Jan Kowalski',
+          transferTitle: 'Moved to 2027'
+        }
+      })
+    );
+    assert.equal(moveOutOkRes.statusCode, 200);
+    const remainingKw = env.getItem(TEST_TABLES.transactions, 'cash-kw-after');
+    assert.equal(remainingKw.balanceAfter, 50);
+  } finally {
+    env.restore();
+  }
+
+  // 5. cash-desk-documents-export.util.ts succeeds when cashOperationNumber / rkNumber contains leading/trailing single quotes
+  const quotedKp = new BankTransactionRecord({
+    id: 'c-quoted-kp',
+    year: 2026,
+    accountType: 'CASH',
+    source: 'CASH_DESK',
+    cashOperationNumber: "'KP 1/2026'",
+    bookingDate: '2026-06-10',
+    operationDate: '2026-06-10',
+    amount: 250,
+    currency: 'PLN',
+    direction: 'INFLOW',
+    partyName: 'Jan Kowalski',
+    transferTitle: 'Quoted sheet test'
+  });
+  const voucherXlsx = await generateCashVoucherXlsxBuffer({ tx: quotedKp, isEn: false });
+  const vWb = new ExcelJS.Workbook();
+  await vWb.xlsx.load(Buffer.from(voucherXlsx.buffer) as any);
+  assert.equal(vWb.worksheets.length, 1);
+
+  const reportXlsx = await generateCashReportXlsxBuffer({
+    year: 2026,
+    rkNumber: "'RK 1/2026'",
+    dateFrom: '2026-06-01',
+    dateTo: '2026-06-30',
+    openingCashBalancePln: 0,
+    cashTransactions: [quotedKp],
+    isEn: false
+  });
+  const rWb = new ExcelJS.Workbook();
+  await rWb.xlsx.load(Buffer.from(reportXlsx.buffer) as any);
+  assert.equal(rWb.worksheets.length, 1);
 });

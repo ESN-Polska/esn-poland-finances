@@ -1,6 +1,7 @@
 import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import {
   BankTransactionRecord,
+  CashLedgerValidationResult,
   filterBankTransactionRecords,
   isCashTransaction,
   validateCashDeskLedgerInvariants
@@ -290,24 +291,37 @@ class CashflowTransactionsRC extends ResourceController {
     };
 
     if (exportAll) {
-      const exportScope =
-        enforcedAccountFilter === 'CASH'
-          ? 'TRANSACTIONS_CASH'
-          : enforcedAccountFilter === 'BANK'
-          ? 'TRANSACTIONS_BANK'
-          : canBank
-          ? 'TRANSACTIONS_BANK'
-          : 'TRANSACTIONS_CASH';
-      const canExportScoped = canExportFinancesSubtab(this.user, exportScope);
-      if (!canExportScoped) {
-        this.returnStatusCode = 403;
-        throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
+      let exportAccountFilter = enforcedAccountFilter;
+      if (enforcedAccountFilter === 'CASH') {
+        if (!canExportFinancesSubtab(this.user, 'TRANSACTIONS_CASH')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
+        }
+      } else if (enforcedAccountFilter === 'BANK') {
+        if (!canExportFinancesSubtab(this.user, 'TRANSACTIONS_BANK')) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
+        }
+      } else {
+        const canExportBank = canExportFinancesSubtab(this.user, 'TRANSACTIONS_BANK');
+        const canExportCash = canExportFinancesSubtab(this.user, 'TRANSACTIONS_CASH');
+        if (!canExportBank && !canExportCash) {
+          this.returnStatusCode = 403;
+          throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
+        }
+        if (canExportBank && !canExportCash) {
+          exportAccountFilter = 'BANK';
+          records = records.filter((t) => !isCashTransaction(t));
+        } else if (canExportCash && !canExportBank) {
+          exportAccountFilter = 'CASH';
+          records = records.filter((t) => isCashTransaction(t));
+        }
       }
       sortTxs(records);
       const filteredExport = this.filterTransactions(
         records,
         pagination.search || String(this.queryParams?.search || ''),
-        enforcedAccountFilter
+        exportAccountFilter
       );
       await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, filteredExport);
       if (!skipSign) await this.signTransactionAttachments(filteredExport);
@@ -404,6 +418,38 @@ class CashflowTransactionsRC extends ResourceController {
     });
   }
 
+  private async refreshAffectedCashBalances(
+    yearTxs: BankTransactionRecord[],
+    balancesById: Record<string, number>,
+    excludeId?: string
+  ): Promise<void> {
+    const updates: Array<{ id: string; balanceAfter: number }> = [];
+    for (const item of yearTxs) {
+      if (!item?.id || item.id === excludeId || !isCashTransaction(item)) continue;
+      const nextBal = balancesById[item.id];
+      if (nextBal === undefined) continue;
+      const prevBal =
+        item.balanceAfter !== undefined && item.balanceAfter !== null && !isNaN(Number(item.balanceAfter))
+          ? Math.round(Number(item.balanceAfter) * 100) / 100
+          : undefined;
+      if (prevBal === undefined || Math.abs(prevBal - nextBal) > 0.005) {
+        updates.push({ id: item.id, balanceAfter: nextBal });
+      }
+    }
+    if (updates.length > 0) {
+      await Promise.all(
+        updates.map(({ id, balanceAfter }) =>
+          ddb.update({
+            TableName: DDB_TABLES.transactions,
+            Key: { id },
+            UpdateExpression: 'SET balanceAfter = :bal',
+            ExpressionAttributeValues: { ':bal': balanceAfter }
+          })
+        )
+      );
+    }
+  }
+
   protected async putResource(): Promise<any> {
     const tx = new BankTransactionRecord(this.body);
     delete tx.linkedGrantSummaries;
@@ -442,6 +488,11 @@ class CashflowTransactionsRC extends ResourceController {
 
     this.assertValidIncomingTransactionKeys(tx, existingTx);
 
+    let cashValidation: CashLedgerValidationResult | null = null;
+    let yearTxsForBalanceRefresh: BankTransactionRecord[] = [];
+    let oldYearCashValidation: CashLedgerValidationResult | null = null;
+    let oldYearTxsForBalanceRefresh: BankTransactionRecord[] = [];
+
     if (isCashTransaction(tx)) {
       tx.accountType = 'CASH';
       tx.accountIban = 'CASH_PLN';
@@ -449,6 +500,37 @@ class CashflowTransactionsRC extends ResourceController {
       tx.source = tx.source || 'CASH_DESK';
       if (!tx.bookingDate && tx.operationDate) tx.bookingDate = tx.operationDate;
       if (!tx.operationDate && tx.bookingDate) tx.operationDate = tx.bookingDate;
+
+      if (existingTx && isCashTransaction(existingTx) && existingTx.year && existingTx.year !== tx.year) {
+        const [rawOldYearTxs, oldBudgetRaw] = await Promise.all([
+          ddb.query({
+            TableName: DDB_TABLES.transactions,
+            IndexName: 'byYear',
+            KeyConditionExpression: '#yr = :year',
+            ExpressionAttributeNames: { '#yr': 'year' },
+            ExpressionAttributeValues: { ':year': existingTx.year }
+          }).catch(() => []),
+          ddb.get({
+            TableName: DDB_TABLES.budgets,
+            Key: { year: existingTx.year }
+          }).catch(() => null)
+        ]);
+        const oldOpeningCashPln = Number(oldBudgetRaw?.openingBalances?.cashDeskPln) || 0;
+        oldYearTxsForBalanceRefresh = (rawOldYearTxs || []).map((r: any) => new BankTransactionRecord(r));
+        oldYearCashValidation = validateCashDeskLedgerInvariants({
+          year: existingTx.year,
+          openingCashBalancePln: oldOpeningCashPln,
+          transactions: oldYearTxsForBalanceRefresh,
+          deleteId: tx.id
+        });
+        if (!oldYearCashValidation.ok) {
+          this.returnStatusCode =
+            oldYearCashValidation.code === 'CASH_NEGATIVE_BALANCE' || oldYearCashValidation.code === 'CASH_NUMBER_DUPLICATE'
+              ? 409
+              : 400;
+          throw new HandledError(`${oldYearCashValidation.code}: ${oldYearCashValidation.message}`);
+        }
+      }
 
       const [rawYearTxs, budgetRaw] = await Promise.all([
         ddb.query({
@@ -464,11 +546,11 @@ class CashflowTransactionsRC extends ResourceController {
         }).catch(() => null)
       ]);
       const openingCashPln = Number(budgetRaw?.openingBalances?.cashDeskPln) || 0;
-      const yearTxs = (rawYearTxs || []).map((r: any) => new BankTransactionRecord(r));
-      const cashValidation = validateCashDeskLedgerInvariants({
+      yearTxsForBalanceRefresh = (rawYearTxs || []).map((r: any) => new BankTransactionRecord(r));
+      cashValidation = validateCashDeskLedgerInvariants({
         year: tx.year,
         openingCashBalancePln: openingCashPln,
-        transactions: yearTxs,
+        transactions: yearTxsForBalanceRefresh,
         candidate: tx
       });
       if (!cashValidation.ok) {
@@ -535,6 +617,13 @@ class CashflowTransactionsRC extends ResourceController {
       TableName: DDB_TABLES.transactions,
       Item: tx
     });
+
+    if (cashValidation) {
+      await this.refreshAffectedCashBalances(yearTxsForBalanceRefresh, cashValidation.balancesById, tx.id);
+    }
+    if (oldYearCashValidation) {
+      await this.refreshAffectedCashBalances(oldYearTxsForBalanceRefresh, oldYearCashValidation.balancesById, tx.id);
+    }
 
     await logEntityChange(ddb, {
       level: 'INFO',
@@ -666,6 +755,8 @@ class CashflowTransactionsRC extends ResourceController {
       });
     }
 
+    let deleteCashValidation: CashLedgerValidationResult | null = null;
+    let deleteYearTxs: BankTransactionRecord[] = [];
     if (isCashTransaction(existingTxToDelete) && existingTxToDelete.year) {
       const [rawYearTxs, budgetRaw] = await Promise.all([
         ddb.query({
@@ -681,16 +772,16 @@ class CashflowTransactionsRC extends ResourceController {
         }).catch(() => null)
       ]);
       const openingCashPln = Number(budgetRaw?.openingBalances?.cashDeskPln) || 0;
-      const yearTxs = (rawYearTxs || []).map((r: any) => new BankTransactionRecord(r));
-      const cashValidation = validateCashDeskLedgerInvariants({
+      deleteYearTxs = (rawYearTxs || []).map((r: any) => new BankTransactionRecord(r));
+      deleteCashValidation = validateCashDeskLedgerInvariants({
         year: existingTxToDelete.year,
         openingCashBalancePln: openingCashPln,
-        transactions: yearTxs,
+        transactions: deleteYearTxs,
         deleteId: existingTxToDelete.id
       });
-      if (!cashValidation.ok) {
-        this.returnStatusCode = cashValidation.code === 'CASH_NEGATIVE_BALANCE' ? 409 : 400;
-        throw new HandledError(`${cashValidation.code}: ${cashValidation.message}`);
+      if (!deleteCashValidation.ok) {
+        this.returnStatusCode = deleteCashValidation.code === 'CASH_NEGATIVE_BALANCE' ? 409 : 400;
+        throw new HandledError(`${deleteCashValidation.code}: ${deleteCashValidation.message}`);
       }
     }
 
@@ -719,6 +810,10 @@ class CashflowTransactionsRC extends ResourceController {
       TableName: DDB_TABLES.transactions,
       Key: { id }
     });
+
+    if (deleteCashValidation) {
+      await this.refreshAffectedCashBalances(deleteYearTxs, deleteCashValidation.balancesById, existingTxToDelete.id);
+    }
 
     await cleanupRemovedAttachmentsFromS3({
       ddb,

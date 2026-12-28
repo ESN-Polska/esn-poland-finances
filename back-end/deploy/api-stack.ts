@@ -352,7 +352,7 @@ export class ApiStack extends cdk.Stack {
     grantTables('budgets', ['configurations'], ['annual_budgets', 'accounting_documents', 'cashflow_transactions', 'financial_subledgers', 'fiscal_reports']);
     grantTables('accountingDocuments', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'fiscal_reports'], ['accounting_documents', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('documentInbox', ['configurations', 'accounting_documents', 'financial_requests', 'financial_subledgers', 'fiscal_reports', 'cashflow_transactions'], ['document_inbox']);
-    grantTables('cashflowTransactions', ['configurations', 'annual_budgets'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
+    grantTables('cashflowTransactions', ['configurations', 'annual_budgets', 'document_inbox', 'financial_requests'], ['cashflow_transactions', 'accounting_documents', 'financial_subledgers', 'fiscal_reports']);
     grantTables('fiscalReports', ['accounting_documents', 'document_inbox', 'financial_requests', 'configurations'], ['fiscal_reports', 'cashflow_transactions', 'financial_subledgers']);
     grantTables('financialSubledgers', ['annual_budgets', 'configurations', 'document_inbox', 'financial_requests', 'idea_emailsBlocklist', 'users'], ['financial_subledgers', 'accounting_documents', 'cashflow_transactions', 'fiscal_reports']);
     grantTables('ksef', ['cashflow_transactions'], ['configurations', 'accounting_documents', 'financial_subledgers']);

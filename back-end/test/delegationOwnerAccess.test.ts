@@ -329,3 +329,40 @@ test('GET /media allows delegation owner to download attached files and denies f
   );
   assert.equal(forbiddenGuest.statusCode, 403);
 });
+
+test('GET /financial-subledgers/my_delegations/{id} returns linkedAdvanceId for own advance and omits it for foreign advance', async () => {
+  const env = createMockAwsEnvironment();
+  seedFixture(env);
+  try {
+    const ownAdvDel = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/financial-subledgers/my_delegations/del_owner_old',
+        pathParameters: { type: 'my_delegations', id: 'del_owner_old' },
+        user: ownerUser()
+      })
+    );
+    assert.equal(ownAdvDel.statusCode, 200);
+    assert.equal(ownAdvDel.body.linkedAdvanceId, 'adv_owned');
+    assert.equal(ownAdvDel.body.linkedAdvanceSummary?.id, 'adv_owned');
+    assert.equal(ownAdvDel.body.linkedAdvanceSummary?.advanceNumber, '01/2026');
+
+    const foreignAdvDel = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/financial-subledgers/my_delegations/del_owner_new',
+        pathParameters: { type: 'my_delegations', id: 'del_owner_new' },
+        user: ownerUser()
+      })
+    );
+    assert.equal(foreignAdvDel.statusCode, 200);
+    assert.equal(foreignAdvDel.body.linkedAdvanceId, undefined);
+    assert.equal(foreignAdvDel.body.linkedAdvanceSummary?.id, undefined);
+    assert.equal(foreignAdvDel.body.linkedAdvanceSummary?.recipientName, undefined);
+    assert.equal(foreignAdvDel.body.linkedAdvanceSummary?.advanceNumber, '05/2026');
+  } finally {
+    env.restore();
+  }
+});

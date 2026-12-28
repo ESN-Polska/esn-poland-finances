@@ -9,10 +9,15 @@ import {
 } from './helpers/handlerTestHarness';
 import { handler as budgetsHandler } from '../src/handlers/budgets';
 import { handler as subledgersHandler } from '../src/handlers/financialSubledgers';
+import { AnnualBudget } from '../src/models/annual-budget.model';
 import { AppPermission } from '../src/models/configurations.model';
 import { DocumentRecord } from '../src/models/accounting-document.model';
 import { buildPriorYearOpenItemsReport } from '../src/models/prior-year-open-items.util';
 import { projectSectionsForYear } from '../src/models/section-execution.util';
+import {
+  generateAmendmentDraftHtmlReport,
+  generateBudgetHtmlReport
+} from '../../front-end/src/app/tabs/finances/subtabs/budget/budget-export.util';
 import {
   AdvanceRecord,
   DelegationRecord,
@@ -537,4 +542,193 @@ test('buildPriorYearOpenItemsReport collects only unsettled advances and unpaid 
   assert.equal(report.grants.length, 1);
   assert.equal(report.deposits.length, 1);
   void DelegationRecord;
+});
+
+test('Pre-release audit regressions: closed-year deactivatedAtYear blocked, correction group deduplicated in open items, and HTML budget/amendment exports escape XSS payloads', async () => {
+  // 1. Section deactivatedAtYear in closed year (2024) rejected (403) even when effectiveYear is open (2025)
+  const env = createMockAwsEnvironment();
+  try {
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        administratorsIds: ['admin-1'],
+        managersIds: ['manager-1'],
+        auditorsIds: [],
+        financesConfig: {
+          firstYear: 2024,
+          closedYears: {
+            '2024': {
+              year: 2024,
+              isClosed: true,
+              financialStatementAttachments: [{ fileName: 'fs.pdf', s3Key: 'documents/dev/u_1/fs.pdf' }],
+              resolutionAttachments: [{ fileName: 'res.pdf', s3Key: 'documents/dev/u_1/res.pdf' }]
+            }
+          }
+        }
+      }
+    ]);
+    env.seedTable(TEST_TABLES.subledgers, [
+      {
+        id: 'sec_2024_open_in_2025',
+        subledgerType: 'sections',
+        year: 2024,
+        originYear: 2024,
+        sectionCode: 'sTEST',
+        sectionName: 'ESN Test',
+        startingBalance: 100,
+        isActive: true
+      }
+    ]);
+
+    const deactClosedYearRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/financial-subledgers',
+        user: makeAuthUser('manager-1'),
+        body: {
+          subledgerType: 'sections',
+          id: 'sec_2024_open_in_2025',
+          year: 2024,
+          originYear: 2024,
+          effectiveYear: 2025,
+          sectionCode: 'sTEST',
+          sectionName: 'ESN Test',
+          startingBalance: 100,
+          isActive: false,
+          deactivatedAtYear: 2024
+        }
+      })
+    );
+    assert.equal(deactClosedYearRes.statusCode, 403);
+  } finally {
+    env.restore();
+  }
+
+  // 2. buildPriorYearOpenItemsReport deduplicates unpaid multi-doc correction groups (FV + KOR)
+  const fvDoc = new DocumentRecord({
+    id: 'fv_1',
+    year: 2026,
+    documentType: 'COST',
+    invoiceNumber: 'FV/2026/10',
+    issuedOn: '2026-11-10',
+    paymentDeadline: '2026-12-10',
+    grossAmount: 1000,
+    netAmount: 1000,
+    paidAmount: 0,
+    groupTargetGrossAmount: 700,
+    groupNetPaidAmount: 0,
+    status: 'UNPAID',
+    currency: 'PLN',
+    issuedBy: 'Vendor',
+    correctionGroupId: 'fv_1',
+    correctionGroupMembers: [
+      { docId: 'fv_1', invoiceNumber: 'FV/2026/10', grossAmount: 1000, role: 'ROOT' },
+      { docId: 'kor_1', invoiceNumber: 'KOR/2026/10', grossAmount: -300, role: 'CORRECTION' }
+    ]
+  });
+  const korDoc = new DocumentRecord({
+    id: 'kor_1',
+    year: 2026,
+    documentType: 'COST',
+    invoiceNumber: 'KOR/2026/10',
+    issuedOn: '2026-11-15',
+    paymentDeadline: '2026-12-10',
+    grossAmount: -300,
+    netAmount: -300,
+    paidAmount: 0,
+    groupTargetGrossAmount: 700,
+    groupNetPaidAmount: 0,
+    status: 'UNPAID',
+    currency: 'PLN',
+    issuedBy: 'Vendor',
+    correctionGroupId: 'fv_1',
+    correctionGroupMembers: [
+      { docId: 'fv_1', invoiceNumber: 'FV/2026/10', grossAmount: 1000, role: 'ROOT' },
+      { docId: 'kor_1', invoiceNumber: 'KOR/2026/10', grossAmount: -300, role: 'CORRECTION' }
+    ]
+  });
+  const dedupReport = buildPriorYearOpenItemsReport({
+    activeYear: 2027,
+    sourceYears: [2026],
+    todayIso: '2027-01-15',
+    advancesByYear: { 2026: [] },
+    documentsByYear: { 2026: [korDoc, fvDoc] }
+  });
+  assert.equal(dedupReport.invoices.length, 1);
+  assert.equal(dedupReport.invoices[0].id, 'fv_1');
+  assert.equal(dedupReport.invoices[0].remainingAmount, 700);
+
+  // 3. budget-export.util.ts escapes <script>/<img onerror=...> payloads in category/group/line names, explanations, and resolution numbers
+  const xssScript = '<script>alert(1)</script>';
+  const xssImg = '<img src=x onerror=alert(2)>';
+  const xssBudget = new AnnualBudget({
+    year: 2026,
+    status: 'ADOPTED',
+    resolutionNumber: `WZD ${xssScript}`,
+    adoptedDate: '2026-01-15',
+    categories: [
+      {
+        id: 'cat_xss',
+        number: 1,
+        name: { pl: `Kat ${xssScript}`, en: `Cat ${xssScript}` },
+        categoryResultExplanation: { pl: `Exp ${xssImg}`, en: `Exp ${xssImg}` },
+        revenues: { enabled: true, type: 'REVENUE', items: [] },
+        expenses: {
+          enabled: true,
+          type: 'EXPENSE',
+          items: [
+            {
+              id: 'grp_xss',
+              name: { pl: `Grp ${xssImg}`, en: `Grp ${xssImg}` },
+              items: [
+                {
+                  id: 'line_xss',
+                  code: 'L1',
+                  type: 'EXPENSE',
+                  name: { pl: `Line ${xssScript}`, en: `Line ${xssScript}` },
+                  description: { pl: `Desc ${xssImg}`, en: `Desc ${xssImg}` },
+                  budgetedAmount: 100,
+                  plannedAmount: 100
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ]
+  });
+
+  const budgetHtml = generateBudgetHtmlReport(xssBudget, 'BUDGET', '2026-12-31', 'pl');
+  assert.doesNotMatch(budgetHtml, /<script>alert\(1\)<\/script>/i);
+  assert.doesNotMatch(budgetHtml, /<img\s+src=x\s+onerror=alert\(2\)>/i);
+  assert.ok(budgetHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(budgetHtml.includes('&lt;img src=x onerror=alert(2)&gt;'));
+
+  const amendHtml = generateAmendmentDraftHtmlReport(
+    xssBudget,
+    [
+      {
+        lineId: 'line_xss',
+        lineCode: 'L1',
+        lineName: { pl: `Line ${xssScript}`, en: `Line ${xssScript}` },
+        type: 'EXPENSE',
+        changeType: 'MODIFY_LINE',
+        previousAmount: 100,
+        proposedAmount: 200,
+        deltaAmount: 100,
+        explanation: `Just ${xssImg}`
+      } as any
+    ],
+    {
+      language: 'pl',
+      resolutionNumber: `WZD ${xssScript}`,
+      description: `Overall ${xssImg}`
+    }
+  );
+  assert.doesNotMatch(amendHtml, /<script>alert\(1\)<\/script>/i);
+  assert.doesNotMatch(amendHtml, /<img\s+src=x\s+onerror=alert\(2\)>/i);
+  assert.ok(amendHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(amendHtml.includes('&lt;img src=x onerror=alert(2)&gt;'));
 });
