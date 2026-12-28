@@ -447,6 +447,11 @@ class RequestsHandler extends ResourceController {
       }
     }
     delete body.adminRemarks;
+    delete body.corrected;
+    delete body.correctedAmount;
+    delete body.correctedAmountEUR;
+    delete body.correctionNote;
+    delete body.correctedAt;
     delete body.delegationCorrected;
     delete body.delegationCorrectedAmount;
     delete body.delegationCorrectionNote;
@@ -734,6 +739,11 @@ class RequestsHandler extends ResourceController {
       ]);
       if (!canManage) {
         protectedFields.add('adminRemarks');
+        protectedFields.add('corrected');
+        protectedFields.add('correctedAmount');
+        protectedFields.add('correctedAmountEUR');
+        protectedFields.add('correctionNote');
+        protectedFields.add('correctedAt');
         protectedFields.add('delegationCorrected');
         protectedFields.add('delegationCorrectedAmount');
         protectedFields.add('delegationCorrectionNote');
@@ -889,28 +899,46 @@ class RequestsHandler extends ResourceController {
     }
     delete updates.threadEmailSubject;
     delete updates.userNotificationEmail;
+    delete updates.correctedAt;
     delete updates.delegationCorrectedAt;
 
-    if (canManage && existing.requestType === 'DELEGATION_SETTLEMENT') {
-      if (updates.delegationCorrected === true) {
+    if (canManage) {
+      const requestedCorrected =
+        updates.corrected !== undefined ? updates.corrected : updates.delegationCorrected;
+      if (requestedCorrected === true) {
+        const incomingNote =
+          updates.correctionNote !== undefined
+            ? updates.correctionNote
+            : updates.delegationCorrectionNote;
         const note = String(
-          updates.delegationCorrectionNote !== undefined
-            ? updates.delegationCorrectionNote
-            : existing.delegationCorrectionNote || ''
+          incomingNote !== undefined ? incomingNote : existing.correctionNote || ''
         ).trim();
         if (!note) {
           this.returnStatusCode = 400;
-          throw new HandledError('Correction note is required when marking a delegation as corrected');
+          throw new HandledError('Correction description is required when marking a request as corrected');
         }
-        updates.delegationCorrectionNote = note;
-        updates.delegationCorrectedAt =
-          existing.delegationCorrected && existing.delegationCorrectedAt
-            ? existing.delegationCorrectedAt
+        updates.corrected = true;
+        updates.correctionNote = note;
+        if (updates.correctedAmount === undefined && updates.delegationCorrectedAmount !== undefined) {
+          updates.correctedAmount = updates.delegationCorrectedAmount;
+        }
+        updates.correctedAt =
+          existing.corrected && existing.correctedAt
+            ? existing.correctedAt
             : now.toISOString().substring(0, 10);
-      } else if (updates.delegationCorrected === false) {
+        // Clear legacy fields so they don't linger or conflict
+        updates.delegationCorrected = undefined;
         updates.delegationCorrectedAmount = undefined;
         updates.delegationCorrectionNote = undefined;
-        updates.delegationCorrectedAt = undefined;
+      } else if (requestedCorrected === false) {
+        updates.corrected = undefined;
+        updates.correctedAmount = undefined;
+        updates.correctedAmountEUR = undefined;
+        updates.correctionNote = undefined;
+        updates.correctedAt = undefined;
+        updates.delegationCorrected = undefined;
+        updates.delegationCorrectedAmount = undefined;
+        updates.delegationCorrectionNote = undefined;
       }
     }
 
@@ -1710,6 +1738,14 @@ class RequestsHandler extends ResourceController {
     parseOptionalFiniteNumber(body.totalVatAmount, 'totalVatAmount');
     const reqPLN = parseOptionalFiniteNumber(body.requestedAmountPLN, 'requestedAmountPLN');
     const delAmount = parseOptionalFiniteNumber(body.delegationTotalAmount, 'delegationTotalAmount');
+    const correctedAmt =
+      body.correctedAmount === '' || body.correctedAmount === null
+        ? undefined
+        : parseOptionalFiniteNumber(body.correctedAmount, 'correctedAmount');
+    const correctedAmtEur =
+      body.correctedAmountEUR === '' || body.correctedAmountEUR === null
+        ? undefined
+        : parseOptionalFiniteNumber(body.correctedAmountEUR, 'correctedAmountEUR');
     const delCorrectedAmount =
       body.delegationCorrectedAmount === '' || body.delegationCorrectedAmount === null
         ? undefined
@@ -1723,6 +1759,12 @@ class RequestsHandler extends ResourceController {
     }
     if (delAmount !== undefined && delAmount > maxFinancialAmount) {
       throw new HandledError(`Delegation total amount exceeds maximum allowed limit (${maxFinancialAmount})`);
+    }
+    if (correctedAmt !== undefined && correctedAmt > maxFinancialAmount) {
+      throw new HandledError(`Corrected amount exceeds maximum allowed limit (${maxFinancialAmount})`);
+    }
+    if (correctedAmtEur !== undefined && correctedAmtEur > maxFinancialAmount) {
+      throw new HandledError(`Corrected EUR amount exceeds maximum allowed limit (${maxFinancialAmount})`);
     }
     if (delCorrectedAmount !== undefined && delCorrectedAmount > maxFinancialAmount) {
       throw new HandledError(`Delegation corrected amount exceeds maximum allowed limit (${maxFinancialAmount})`);
@@ -1862,27 +1904,32 @@ class RequestsHandler extends ResourceController {
         }
       }
 
-      const isApprovedDelegationCorrected =
-        targetStatus === 'APPROVED' &&
-        request.requestType === 'DELEGATION_SETTLEMENT' &&
-        Boolean(request.delegationCorrected);
+      const isApprovedCorrected =
+        targetStatus === 'APPROVED' && Boolean(request.corrected);
+      const isMixed = request.isMixedCurrency();
+      const effectiveDetail = isMixed
+        ? `${request.getGrossAmountPLN().toFixed(2)} PLN + ${request.getGrossAmountEUR().toFixed(2)} EUR`
+        : totalAmount;
       const originalDetail =
-        isApprovedDelegationCorrected && request.hasDelegationAmountCorrection()
-          ? `${Number(request.delegationTotalAmount || 0).toFixed(2)} ${request.currency || 'PLN'}`
+        isApprovedCorrected && request.hasAnyAmountCorrection()
+          ? isMixed
+            ? `${request.getOriginalGrossAmountPLN().toFixed(2)} PLN + ${request.getOriginalGrossAmountEUR().toFixed(2)} EUR`
+            : `${request.getOriginalGrossAmount().toFixed(2)} ${request.currency || 'PLN'}`
           : '';
-      const correctionNote = isApprovedDelegationCorrected
-        ? String(request.delegationCorrectionNote || '').trim()
+      const correctionNote = isApprovedCorrected
+        ? String(request.correctionNote || '').trim()
         : '';
-      const hasDelegationCorrection = Boolean(isApprovedDelegationCorrected && correctionNote);
+      const hasCorrection = Boolean(isApprovedCorrected && correctionNote);
 
       const templateData = {
         user: request.userDisplayName || request.userId,
         requestId: request.requestId,
         title: this.resolveRequestTypeTitle(request.requestType, lang),
-        detail: totalAmount,
+        detail: effectiveDetail,
         originalDetail,
         correctionNote,
-        hasDelegationCorrection,
+        hasCorrection,
+        hasDelegationCorrection: hasCorrection,
         url: requestUrl,
         portalUrl: BASE_URL,
         message: emailMessage,

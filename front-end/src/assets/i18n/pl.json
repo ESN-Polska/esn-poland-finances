@@ -666,16 +666,16 @@
       "APPROVED_CREATE_TOAST": "Wniosek zatwierdzony — możesz teraz utworzyć wpis o delegacji.",
       "APPROVED_OPEN_TOAST": "Wniosek zatwierdzony — powiązana delegacja już istnieje."
     },
-    "DELEGATION_CORRECTION": {
+    "REQUEST_CORRECTION": {
       "BADGE": "Skorygowano",
       "BADGE_DATE": "Skorygowano {{date}}",
       "BANNER_TITLE": "Korekta",
-      "TOGGLE_LABEL": "Wprowadzono korektę delegacji",
-      "TOGGLE_HINT": "Opcjonalnie podaj nową łączną kwotę lub krótki opis korekty widoczny na wniosku.",
-      "NEW_AMOUNT_LABEL": "Nowa łączna kwota (PLN)",
+      "TOGGLE_LABEL": "Wprowadzono korektę wniosku",
+      "TOGGLE_HINT": "Opcjonalnie podaj nową łączną kwotę oraz opis korekty widoczny na wniosku.",
+      "NEW_AMOUNT_LABEL": "Nowa łączna kwota ({{currency}})",
       "NEW_AMOUNT_PH": "Zostaw puste, jeśli kwota bez zmian",
       "NOTE_LABEL": "Opis korekty (widoczny na wniosku)",
-      "NOTE_PH": "np. Poprawiono literówkę w nazwisku lub stawkę diety.",
+      "NOTE_PH": "np. Poprawiono literówkę w danych lub kwotę do wypłaty.",
       "MODAL_INFO_HINT": "Nowa kwota zaktualizuje sumę wniosku.",
       "INVALID_AMOUNT": "Podaj poprawną kwotę (nieujemną liczbę).",
       "NOTE_REQUIRED": "Podaj opis korekty."

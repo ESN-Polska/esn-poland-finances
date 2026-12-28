@@ -535,27 +535,19 @@ export class ManageRequestsPage implements OnInit {
     const { data, role } = await modal.onDidDismiss<RequestStatusActionModalResult>();
     if (role !== 'confirm' || !data) return;
 
-    if (req.requestType === 'DELEGATION_SETTLEMENT') {
-      const extraUpdates: Partial<FinancialRequest> = data.delegationCorrected
-        ? {
-            delegationCorrected: true,
-            delegationCorrectedAmount: data.delegationCorrectedAmount,
-            delegationCorrectionNote: data.delegationCorrectionNote
-          }
-        : {
-            delegationCorrected: false
-          };
+    const extraUpdates: Partial<FinancialRequest> = data.corrected
+      ? {
+          corrected: true,
+          correctedAmount: data.correctedAmount,
+          correctedAmountEUR: data.correctedAmountEUR,
+          correctionNote: data.correctionNote
+        }
+      : {
+          corrected: false
+        };
 
-      const historyNote = data.comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED';
-      await this.executeStatusChange(req.requestId, 'APPROVED', historyNote, undefined, undefined, undefined, extraUpdates);
-      return;
-    }
-
-    await this.executeStatusChange(
-      req.requestId,
-      'APPROVED',
-      data.comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED'
-    );
+    const historyNote = data.comment || 'REQUESTS.HISTORY_COMMENTS.REQUEST_APPROVED';
+    await this.executeStatusChange(req.requestId, 'APPROVED', historyNote, undefined, undefined, undefined, extraUpdates);
   }
 
   public async promptRequestChanges(req: FinancialRequest, event?: Event): Promise<void> {

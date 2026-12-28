@@ -127,6 +127,15 @@
       </div>
     </div>
 
+    <!-- Correction Banner (for all request types when marked corrected) -->
+    <div class="delegation-correction-banner" *ngIf="request.corrected && request.correctionNote" style="margin-bottom: 16px;">
+      <ion-icon name="information-circle-outline"></ion-icon>
+      <div class="correction-banner-body">
+        <strong>{{ 'REQUESTS.REQUEST_CORRECTION.BANNER_TITLE' | translate }}: </strong>
+        <span>{{ request.correctionNote }}</span>
+      </div>
+    </div>
+
     <!-- Header Card -->
     <div class="header-card">
       <div class="header-top">
@@ -139,13 +148,20 @@
           <span class="status-badge status-{{ request.status | lowercase }}">
             {{ 'REQUESTS.STATUSES.' + request.status | translate }}
           </span>
+          <span
+            class="corrected-chip"
+            *ngIf="request.corrected"
+            [title]="request.correctedAt ? ('REQUESTS.REQUEST_CORRECTION.BADGE_DATE' | translate:{ date: (request.correctedAt | appDate) }) : ''"
+          >
+            {{ 'REQUESTS.REQUEST_CORRECTION.BADGE' | translate }}
+          </span>
         </div>
 
         <div class="amount-hero">
           <span class="amount-label">{{ 'REQUESTS.TOTAL_GROSS' | translate }}</span>
           <ng-container *ngIf="!request.isMixedCurrency()">
-            <span class="corrected-orig-val" *ngIf="request.hasDelegationAmountCorrection()">
-              {{ request.delegationTotalAmount | number:'1.2-2' }} PLN
+            <span class="corrected-orig-val" *ngIf="request.hasAmountCorrection()">
+              {{ request.getOriginalGrossAmount() | number:'1.2-2' }} {{ request.currency }}
             </span>
             <span class="amount-value">{{ request.totalGrossAmount | number:'1.2-2' }} {{ request.currency }}</span>
             <span class="vat-sub">
@@ -156,12 +172,18 @@
           <ng-container *ngIf="request.isMixedCurrency()">
             <div class="mixed-hero-block">
               <div class="mixed-amount-row">
+                <span class="corrected-orig-val" *ngIf="request.hasAmountCorrectionPLN()">
+                  {{ request.getOriginalGrossAmountPLN() | number:'1.2-2' }} PLN
+                </span>
                 <span class="amount-value">{{ request.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
                 <span class="vat-sub">
                   (VAT: {{ request.getVatAmountPLN() | number:'1.2-2' }} PLN | Net: {{ (request.getGrossAmountPLN() - request.getVatAmountPLN()) | number:'1.2-2' }} PLN)
                 </span>
               </div>
               <div class="mixed-amount-row">
+                <span class="corrected-orig-val" *ngIf="request.hasAmountCorrectionEUR()">
+                  {{ request.getOriginalGrossAmountEUR() | number:'1.2-2' }} EUR
+                </span>
                 <span class="amount-value">{{ request.getGrossAmountEUR() | number:'1.2-2' }} EUR</span>
                 <span class="vat-sub">
                   (VAT: {{ request.getVatAmountEUR() | number:'1.2-2' }} EUR | Net: {{ (request.getGrossAmountEUR() - request.getVatAmountEUR()) | number:'1.2-2' }} EUR)
@@ -390,7 +412,13 @@
           <div class="info-grid">
             <div class="info-cell full-width">
               <span class="cell-lbl">{{ 'REQUESTS.REQUESTED_AMOUNT' | translate }}</span>
-              <span class="cell-val font-semibold">{{ (request.requestedAmountPLN ?? request.totalGrossAmount) | number:'1.2-2' }} {{ request.currency || 'PLN' }}</span>
+              <div class="corrected-amount-row">
+                <span class="corrected-orig-val" *ngIf="request.hasAmountCorrection()">
+                  {{ request.getOriginalGrossAmount() | number:'1.2-2' }} {{ request.currency || 'PLN' }}
+                </span>
+                <span class="corrected-arrow" *ngIf="request.hasAmountCorrection()">→</span>
+                <span class="cell-val font-semibold">{{ request.totalGrossAmount | number:'1.2-2' }} {{ request.currency || 'PLN' }}</span>
+              </div>
             </div>
             <div class="info-cell full-width" *ngIf="request.explanationAndBudget">
               <span class="cell-lbl">{{ 'COMMON.EXPLANATION_BUDGET' | translate }}</span>
@@ -423,32 +451,16 @@
         <div class="section-card" *ngIf="request.requestType === 'DELEGATION_SETTLEMENT'">
           <div class="section-header">
             <h3>{{ 'REQUESTS.DELEGATION_DETAILS' | translate }}</h3>
-            <span
-              class="corrected-chip"
-              *ngIf="request.delegationCorrected"
-              [title]="request.delegationCorrectedAt ? ('REQUESTS.DELEGATION_CORRECTION.BADGE_DATE' | translate:{ date: (request.delegationCorrectedAt | appDate) }) : ''"
-            >
-              {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
-            </span>
           </div>
           <div class="info-grid">
             <div class="info-cell full-width">
               <span class="cell-lbl">{{ 'REQUESTS.DELEGATION_TOTAL_SETTLEMENT' | translate }}</span>
               <div class="corrected-amount-row">
-                <span class="corrected-orig-val" *ngIf="request.hasDelegationAmountCorrection()">
-                  {{ request.delegationTotalAmount | number:'1.2-2' }} PLN
+                <span class="corrected-orig-val" *ngIf="request.hasAmountCorrection()">
+                  {{ request.getOriginalGrossAmount() | number:'1.2-2' }} PLN
                 </span>
-                <span class="corrected-arrow" *ngIf="request.hasDelegationAmountCorrection()">→</span>
+                <span class="corrected-arrow" *ngIf="request.hasAmountCorrection()">→</span>
                 <span class="cell-val font-semibold">{{ request.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
-              </div>
-            </div>
-            <div class="info-cell full-width" *ngIf="request.delegationCorrected && request.delegationCorrectionNote">
-              <div class="delegation-correction-banner">
-                <ion-icon name="information-circle-outline"></ion-icon>
-                <div class="correction-banner-body">
-                  <strong>{{ 'REQUESTS.DELEGATION_CORRECTION.BANNER_TITLE' | translate }}: </strong>
-                  <span>{{ request.delegationCorrectionNote }}</span>
-                </div>
               </div>
             </div>
             <div class="info-cell full-width" *ngIf="request.delegationFormAttachment">
