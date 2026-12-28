@@ -11,6 +11,7 @@ import { KsefModuleConfiguration } from '@models/configurations.model';
 import { normalizeAmountFilterParam } from '@models/amount-filter.util';
 import { FiscalMonthlyReport } from '@models/fiscal-report.model';
 import { isTransientAsyncError, retryAsync } from '../tabs/finances/utils/async-queue.util';
+import { AppService } from '../app.service';
 import {
   MonthlyReconciliationRecord,
   MeetingFolderRecord,
@@ -116,6 +117,37 @@ export class FinancesService {
   private api = inject(IDEAApiService);
   private http = inject(HttpClient);
   private platform = inject(Platform);
+  private appService = inject(AppService);
+
+  private lastAuthIdentityKey: string | null = null;
+  private hasObservedAuthState = false;
+
+  constructor() {
+    this.appService.user$.subscribe((user) => {
+      const userId = user?.userId || null;
+      const impersonationId = this.appService.impersonationSessionId;
+      const nextKey = userId ? `${userId}::${impersonationId}` : `LOGGED_OUT::${impersonationId}`;
+      if (!this.hasObservedAuthState) {
+        this.hasObservedAuthState = true;
+        this.lastAuthIdentityKey = nextKey;
+        return;
+      }
+      if (!userId || nextKey !== this.lastAuthIdentityKey) {
+        this.lastAuthIdentityKey = nextKey;
+        this.clearAllCaches();
+      }
+    });
+  }
+
+  public clearAllCaches(): void {
+    for (const cache of Object.values(this.caches)) {
+      this.bumpCacheGen(cache);
+      cache.clear();
+    }
+    this.inFlightRequests.clear();
+    this.documentInboxCache = null;
+    this.documentInboxUpdated$.next(null);
+  }
 
   private readonly caches: Record<FinancesCacheName, Map<string, CacheEntry<any>>> = {
     docs: new Map(),
