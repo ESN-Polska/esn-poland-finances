@@ -634,7 +634,14 @@ export async function generateCashVoucherXlsxBuffer(
     ? (isEn ? `Cash Receipt KP No. ${numToken}` : `Kasa Przyjmie KP nr ${numToken}`)
     : (isEn ? `Cash Payout KW No. ${numToken}` : `Kasa Wyda KW nr ${numToken}`);
 
-  const ws = wb.addWorksheet(opNo.replace(/[\\/:*?[\]]/g, '_').slice(0, 31));
+  const sanitizeWorksheetName = (raw: string, fallback: string): string => {
+    const cleaned = String(raw || '')
+      .replace(/[\\/:*?[\]]/g, '_')
+      .replace(/^'+|'+$/g, '')
+      .trim() || fallback;
+    return cleaned.slice(0, 31).replace(/'+$/g, '').trim() || fallback;
+  };
+  const ws = wb.addWorksheet(sanitizeWorksheetName(opNo, 'Cash Voucher'));
   const verifier = new WorksheetFormulaVerifier(ws.name);
   applyWorksheetPrintSetup(ws, title, isEn ? 'en' : 'pl');
 
@@ -901,7 +908,14 @@ export async function generateCashReportXlsxBuffer(
     ? cleanRkNum
     : (isEn ? `Cash Report ${cleanRkNum}` : `Raport Kasowy ${cleanRkNum}`);
 
-  const ws = wb.addWorksheet(cleanRkNum.replace(/[\\/:*?[\]]/g, '_').slice(0, 31), {
+  const sanitizeWorksheetName = (raw: string, fallback: string): string => {
+    const cleaned = String(raw || '')
+      .replace(/[\\/:*?[\]]/g, '_')
+      .replace(/^'+|'+$/g, '')
+      .trim() || fallback;
+    return cleaned.slice(0, 31).replace(/'+$/g, '').trim() || fallback;
+  };
+  const ws = wb.addWorksheet(sanitizeWorksheetName(cleanRkNum, 'Cash Report'), {
     views: [{ state: 'frozen', ySplit: 3 }]
   });
   const verifier = new WorksheetFormulaVerifier(ws.name);

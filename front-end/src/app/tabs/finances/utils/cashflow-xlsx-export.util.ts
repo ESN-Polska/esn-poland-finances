@@ -2556,7 +2556,7 @@ function renderSectionsSheet(
   const { ws, verifier, totalCols } = initStandardSheet(
     wb,
     sheetName,
-    `${txL(lang, 'SUBKONTA SEKCJI (ŚRODKI POWIERZONE)', 'SECTION SUB-ACCOUNTS (TRUST FUNDS)')} ${year}`,
+    `${txL(lang, 'SUBKONTA SEKCJI', 'SECTION SUB-ACCOUNTS')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba sekcji', 'Sections count', visible.length),
     headers,
     alignments,

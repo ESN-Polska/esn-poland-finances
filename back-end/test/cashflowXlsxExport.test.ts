@@ -513,7 +513,7 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
   assert.equal(balWs.getRow(6).getCell(1).value, 'Kasa gotówkowa (PLN)');
   assert.equal(balWs.getRow(7).getCell(1).value, 'Łączne środki');
   assert.equal((balWs.getRow(7).getCell(3).value as any).formula, 'SUM(C3:C6)');
-  assert.equal(balWs.getRow(8).getCell(1).value, 'Rezerwy sekcji lokalnych (środki powierzone)');
+  assert.equal(balWs.getRow(8).getCell(1).value, 'Środki zarezerwowane na subkonta sekcji');
   assert.equal(balWs.getRow(8).getCell(2).value, 1500);
   assert.equal(balWs.getRow(8).getCell(3).value, 2000);
 

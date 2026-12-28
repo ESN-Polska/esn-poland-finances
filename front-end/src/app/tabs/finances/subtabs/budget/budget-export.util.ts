@@ -985,7 +985,7 @@ export function generateBudgetCsvContent(
       const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
       const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
       const csvCashLbl = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
-      const csvReservesLbl = isEn ? 'Local section reserves (entrusted funds)' : isBoth ? 'Rezerwy sekcji lokalnych (środki powierzone) / Local section reserves' : 'Rezerwy sekcji lokalnych (środki powierzone)';
+      const csvReservesLbl = isEn ? 'Funds reserved for section sub-accounts' : isBoth ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts' : 'Środki zarezerwowane na subkonta sekcji';
       const csvSurplusLbl = isEn ? 'Unrestricted operating surplus' : isBoth ? 'Wolna nadwyżka operacyjna / Unrestricted operating surplus' : 'Wolna nadwyżka operacyjna';
       const csvReservesNote = isEn ? 'Included in total funds' : isBoth ? 'Ujęte w środkach łącznych / Included in total funds' : 'Ujęte w środkach łącznych';
       const obReservesVal = actualCurrent.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0;
@@ -1035,7 +1035,7 @@ export function generateBudgetCsvContent(
       const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
       const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
       const csvCashLbl = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
-      const csvReservesLbl = isEn ? 'Local section reserves (entrusted funds)' : isBoth ? 'Rezerwy sekcji lokalnych (środki powierzone) / Local section reserves' : 'Rezerwy sekcji lokalnych (środki powierzone)';
+      const csvReservesLbl = isEn ? 'Funds reserved for section sub-accounts' : isBoth ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts' : 'Środki zarezerwowane na subkonta sekcji';
       const csvSurplusLbl = isEn ? 'Unrestricted operating surplus' : isBoth ? 'Wolna nadwyżka operacyjna / Unrestricted operating surplus' : 'Wolna nadwyżka operacyjna';
       const csvReservesNote = isEn ? 'Included in total funds' : isBoth ? 'Ujęte w środkach łącznych / Included in total funds' : 'Ujęte w środkach łącznych';
       const cbReservesVal = actualCurrent.sectionReservesPln ?? 0;
@@ -1450,7 +1450,7 @@ export function generateBudgetCsvContent(
       const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
       const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
       const csvCashLbl = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
-      const csvReservesLbl = isEn ? 'Local section reserves (entrusted funds)' : isBoth ? 'Rezerwy sekcji lokalnych (środki powierzone) / Local section reserves' : 'Rezerwy sekcji lokalnych (środki powierzone)';
+      const csvReservesLbl = isEn ? 'Funds reserved for section sub-accounts' : isBoth ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts' : 'Środki zarezerwowane na subkonta sekcji';
       const csvSurplusLbl = isEn ? 'Unrestricted operating surplus' : isBoth ? 'Wolna nadwyżka operacyjna / Unrestricted operating surplus' : 'Wolna nadwyżka operacyjna';
       const csvReservesNote = isEn ? 'Included in total funds' : isBoth ? 'Ujęte w środkach łącznych / Included in total funds' : 'Ujęte w środkach łącznych';
       const obReservesVal = currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0;
@@ -2297,7 +2297,9 @@ export function generateBudgetHtmlReport(
   const isBoth = lang === 'both';
   const isExecution = (type === 'EXECUTION');
   const headerLabel = formatBudgetHeaderLabel(budget, lang, dateFormat);
-  const headerLabelHtml = headerLabel.isResolution ? headerLabel.text : `<strong>${headerLabel.text}</strong>`;
+  const headerLabelHtml = headerLabel.isResolution
+    ? escapeHtml(headerLabel.text)
+    : `<strong>${escapeHtml(headerLabel.text)}</strong>`;
 
   let title = '';
   let subtitle = '';
@@ -2317,7 +2319,7 @@ export function generateBudgetHtmlReport(
       ? `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl} / ${orgEn} Budget Execution ${yr} ${modeSuffixEn}`
       : `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl}`;
 
-    const dateLabel = isEn ? `As of: <strong>${dateStr}</strong>` : isBoth ? `Stan na dzień / As of: <strong>${dateStr}</strong>` : `Stan na dzień: <strong>${dateStr}</strong>`;
+    const dateLabel = isEn ? `As of: <strong>${escapeHtml(dateStr)}</strong>` : isBoth ? `Stan na dzień / As of: <strong>${escapeHtml(dateStr)}</strong>` : `Stan na dzień: <strong>${escapeHtml(dateStr)}</strong>`;
     subtitle = headerLabelHtml;
     subtitleMeta = dateLabel;
   } else {
@@ -2420,9 +2422,9 @@ export function generateBudgetHtmlReport(
           const indent = 8 + depth * 16;
           html += `
             <tr class="grp-header-row">
-              <td class="num-cell" style="font-weight: 700;">${nodeNum}</td>
+              <td class="num-cell" style="font-weight: 700;">${escapeHtml(nodeNum)}</td>
               <td colspan="6" style="padding-left: ${indent}px;">
-                <span style="font-weight: 600; color: #525252;">${getLangText(item.name, lang)}</span>
+                <span style="font-weight: 600; color: #525252;">${escapeHtml(getLangText(item.name, lang))}</span>
               </td>
             </tr>
             ${renderExecutionItems(item.items || [], depth + 1, nodeNum)}
@@ -2436,9 +2438,9 @@ export function generateBudgetHtmlReport(
           const lineDesc = getLangText(item.description, lang);
           html += `
             <tr>
-              <td class="num-cell" style="font-weight: 600;">${nodeNum}</td>
+              <td class="num-cell" style="font-weight: 600;">${escapeHtml(nodeNum)}</td>
               <td style="padding-left: ${indent}px;">
-                <div>${getLangText(item.name, lang)}</div>
+                <div>${escapeHtml(getLangText(item.name, lang))}</div>
               </td>
               <td style="text-align: right;">${formatPln(budgeted)}</td>
               <td style="text-align: right;">${formatPln(actual)}</td>
@@ -2476,9 +2478,9 @@ export function generateBudgetHtmlReport(
 
           let catHtml = `
             <tr class="cat-header-row">
-              <td class="num-cell" style="font-weight: 700;">${catNum}</td>
+              <td class="num-cell" style="font-weight: 700;">${escapeHtml(catNum)}</td>
               <td colspan="6">
-                <strong>${catName}</strong>
+                <strong>${escapeHtml(catName)}</strong>
               </td>
             </tr>
           `;
@@ -2539,7 +2541,7 @@ export function generateBudgetHtmlReport(
               <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetAct)}</td>
               <td style="text-align: right; font-weight: 700; color: ${catNetVar < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(catNetVar)}</td>
               <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;">${catNetPct}</td>
-              <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
+              <td style="font-size: 9.5px; color: #525252;">${escapeHtml(catExplanation)}</td>
             </tr>
           `;
 
@@ -2629,7 +2631,7 @@ export function generateBudgetHtmlReport(
         <tr>
           <td class="num-cell" style="color: #737373; font-weight: 600;">${escapeHtml(entry.prevLine.number || '—')}</td>
           <td style="padding-left: ${indent}px;">
-            <span style="text-decoration: line-through; color: #737373;">${getLangText(entry.prevLine.name, lang)}</span>
+            <span style="text-decoration: line-through; color: #737373;">${escapeHtml(getLangText(entry.prevLine.name, lang))}</span>
             <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
           </td>
           <td style="text-align: right; color: #737373; text-decoration: line-through;">${formatPln(entry.prevPlanned)}</td>
@@ -2649,7 +2651,7 @@ export function generateBudgetHtmlReport(
         <tr class="grp-header-row">
           <td class="num-cell" style="color: #737373; font-weight: 700;">${escapeHtml(vGrp.number || '—')}</td>
           <td style="padding-left: ${indent}px;">
-            <span style="font-weight: 600; color: #737373; text-decoration: line-through;">${getLangText(vGrp.name, lang)}</span>
+            <span style="font-weight: 600; color: #737373; text-decoration: line-through;">${escapeHtml(getLangText(vGrp.name, lang))}</span>
             <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
           </td>
           <td style="text-align: right; color: #737373; text-decoration: line-through;">${formatPln(vGrp.prevPlanned)}</td>
@@ -2684,9 +2686,9 @@ export function generateBudgetHtmlReport(
           const colspan = hasPrevComp ? 6 : 3;
           html += `
             <tr class="grp-header-row">
-              <td class="num-cell" style="font-weight: 700;">${nodeNum}</td>
+              <td class="num-cell" style="font-weight: 700;">${escapeHtml(nodeNum)}</td>
               <td colspan="${colspan}" style="padding-left: ${indent}px;">
-                <span style="font-weight: 600; color: #525252;">${getLangText(item.name, lang)}</span>
+                <span style="font-weight: 600; color: #525252;">${escapeHtml(getLangText(item.name, lang))}</span>
               </td>
             </tr>
             ${renderPlanItems(item.items || [], depth + 1, isRevSec, nodeNum, item)}
@@ -2712,9 +2714,9 @@ export function generateBudgetHtmlReport(
 
               html += `
                 <tr>
-                  <td class="num-cell" style="font-weight: 600;">${nodeNum}</td>
+                  <td class="num-cell" style="font-weight: 600;">${escapeHtml(nodeNum)}</td>
                   <td style="padding-left: ${indent}px;">
-                    <div>${getLangText(item.name, lang)}</div>
+                    <div>${escapeHtml(getLangText(item.name, lang))}</div>
                   </td>
                   <td style="text-align: right; color: #525252;">${formatPln(prevAmount)}</td>
                   <td style="text-align: right; font-weight: 700; color: #1a1a1a;">${formatPln(budgeted)}</td>
@@ -2727,9 +2729,9 @@ export function generateBudgetHtmlReport(
               // Line did not exist in previous year
               html += `
                 <tr>
-                  <td class="num-cell" style="font-weight: 600;">${nodeNum}</td>
+                  <td class="num-cell" style="font-weight: 600;">${escapeHtml(nodeNum)}</td>
                   <td style="padding-left: ${indent}px;">
-                    <div>${getLangText(item.name, lang)}</div>
+                    <div>${escapeHtml(getLangText(item.name, lang))}</div>
                   </td>
                   <td style="text-align: right; color: #737373;">—</td>
                   <td style="text-align: right; font-weight: 700; color: #1a1a1a;">${formatPln(budgeted)}</td>
@@ -2742,9 +2744,9 @@ export function generateBudgetHtmlReport(
           } else {
             html += `
               <tr>
-                <td class="num-cell" style="font-weight: 600;">${nodeNum}</td>
+                <td class="num-cell" style="font-weight: 600;">${escapeHtml(nodeNum)}</td>
                 <td style="padding-left: ${indent}px;">
-                  <div>${getLangText(item.name, lang)}</div>
+                  <div>${escapeHtml(getLangText(item.name, lang))}</div>
                 </td>
                 <td style="text-align: right; font-weight: 600;">${formatPln(budgeted)}</td>
                 <td style="font-size: 10px; color: #525252;">${escapeHtml(lineDesc)}</td>
@@ -2788,9 +2790,9 @@ export function generateBudgetHtmlReport(
 
             let catHtml = `
               <tr class="cat-header-row">
-                <td class="num-cell" style="font-weight: 700;">${catNum}</td>
+                <td class="num-cell" style="font-weight: 700;">${escapeHtml(catNum)}</td>
                 <td colspan="6">
-                  <strong>${catName}</strong>
+                  <strong>${escapeHtml(catName)}</strong>
                 </td>
               </tr>
             `;
@@ -2867,7 +2869,7 @@ export function generateBudgetHtmlReport(
                 <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetPlan)}</td>
                 <td style="text-align: right; font-weight: 600; color: ${catNetDiff >= 0 ? '#166534' : '#991b1b'};">${formatPlnWithSign(catNetDiff)}</td>
                 <td style="text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap;">${catPrevNet !== 0 ? formatPercent(((catNetPlan - catPrevNet) / Math.abs(catPrevNet)) * 100, lang) : '—'}</td>
-                <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
+                <td style="font-size: 9.5px; color: #525252;">${escapeHtml(catExplanation)}</td>
               </tr>
             `;
 
@@ -2906,9 +2908,9 @@ export function generateBudgetHtmlReport(
             const netPct = vCat.pct !== null ? formatPercent(vCat.pct, lang) : '—';
             return `
               <tr class="cat-header-row">
-                <td class="num-cell" style="font-weight: 700; color: #737373; text-decoration: line-through;">${catNum}</td>
+                <td class="num-cell" style="font-weight: 700; color: #737373; text-decoration: line-through;">${escapeHtml(catNum)}</td>
                 <td colspan="6">
-                  <strong style="text-decoration: line-through; color: #737373;">${catName}</strong>
+                  <strong style="text-decoration: line-through; color: #737373;">${escapeHtml(catName)}</strong>
                   <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
                 </td>
               </tr>
@@ -2989,9 +2991,9 @@ export function generateBudgetHtmlReport(
 
             let catHtml = `
               <tr class="cat-header-row">
-                <td class="num-cell" style="font-weight: 700;">${catNum}</td>
+                <td class="num-cell" style="font-weight: 700;">${escapeHtml(catNum)}</td>
                 <td colspan="3">
-                  <strong>${catName}</strong>
+                  <strong>${escapeHtml(catName)}</strong>
                 </td>
               </tr>
             `;
@@ -3037,7 +3039,7 @@ export function generateBudgetHtmlReport(
                   ${resultLabel}
                 </td>
                 <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetPlan)}</td>
-                <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
+                <td style="font-size: 9.5px; color: #525252;">${escapeHtml(catExplanation)}</td>
               </tr>
             `;
 
@@ -3075,10 +3077,10 @@ export function generateBudgetHtmlReport(
   const balDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
   const balCashDeskLbl = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
   const balReservesLbl = isEn
-    ? 'Local section reserves (entrusted funds)'
+    ? 'Funds reserved for section sub-accounts'
     : isBoth
-    ? 'Rezerwy sekcji lokalnych (środki powierzone) / Local section reserves'
-    : 'Rezerwy sekcji lokalnych (środki powierzone)';
+    ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts'
+    : 'Środki zarezerwowane na subkonta sekcji';
   const balSurplusLbl = isEn
     ? 'Unrestricted operating surplus'
     : isBoth
@@ -3512,7 +3514,7 @@ export function generateAmendmentDraftHtmlReport(
     : `Projekt Zmian Budżetu ${orgPl} ${yr}`;
 
   const subtitle = options?.resolutionNumber?.trim()
-    ? formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat)
+    ? escapeHtml(formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat))
     : isEn
     ? '<strong>PROPOSED CHANGES</strong>'
     : isBoth
@@ -3521,10 +3523,10 @@ export function generateAmendmentDraftHtmlReport(
 
   const subtitleMeta = includeExecution
     ? (isEn
-        ? `As of: <strong>${dateStr}</strong>`
+        ? `As of: <strong>${escapeHtml(dateStr)}</strong>`
         : isBoth
-        ? `Stan na dzień / As of: <strong>${dateStr}</strong>`
-        : `Stan na dzień: <strong>${dateStr}</strong>`)
+        ? `Stan na dzień / As of: <strong>${escapeHtml(dateStr)}</strong>`
+        : `Stan na dzień: <strong>${escapeHtml(dateStr)}</strong>`)
     : '';
 
   const numberDisplayFormat = options?.numberFormatMode || 'STANDARD';
@@ -3545,16 +3547,6 @@ export function generateAmendmentDraftHtmlReport(
       forceSign: true,
       locale: isEn ? 'en' : 'pl'
     });
-  };
-
-  const escapeHtml = (str?: string): string => {
-    if (!str) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
   };
 
   const typeRev = isEn ? 'REVENUES' : isBoth ? 'PRZYCHODY / REVENUES' : 'PRZYCHODY';

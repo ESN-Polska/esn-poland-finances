@@ -1934,10 +1934,10 @@ export function renderBalanceSheet(
   const depositsLabel = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
   const cashDeskLabel = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
   const reservesLabel = isEn
-    ? 'Local section reserves (entrusted funds)'
+    ? 'Funds reserved for section sub-accounts'
     : isBoth
-    ? 'Rezerwy sekcji lokalnych (środki powierzone) / Local section reserves'
-    : 'Rezerwy sekcji lokalnych (środki powierzone)';
+    ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts'
+    : 'Środki zarezerwowane na subkonta sekcji';
   const surplusLabel = isEn
     ? 'Unrestricted operating surplus'
     : isBoth
