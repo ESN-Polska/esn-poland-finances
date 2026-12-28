@@ -17,7 +17,7 @@ import { copyTextToClipboard } from '@app/utils/clipboard-utils';
         </ion-buttons>
         <ion-title>{{ 'CONFIGURATIONS.THREAD_SUBJECT_TITLE' | translate }}</ion-title>
         <ion-buttons slot="end">
-          <ion-button [title]="'COMMON.SAVE' | translate" (click)="save()" color="primary">
+          <ion-button [title]="'COMMON.SAVE' | translate" (click)="save()">
             <ion-icon name="checkmark-circle-outline" slot="icon-only"></ion-icon>
           </ion-button>
         </ion-buttons>

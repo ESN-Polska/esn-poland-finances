@@ -9,7 +9,7 @@
       {{ (isCreatedStep ? 'CONFIGURATIONS.GUEST_LINK_CREATED_TITLE' : (isEditMode ? 'CONFIGURATIONS.EDIT_INVITE_TITLE' : 'CONFIGURATIONS.GENERATE_GUEST_LINK')) | translate }}
     </ion-title>
     <ion-buttons slot="end" *ngIf="!isCreatedStep">
-      <ion-button (click)="generate()" [disabled]="!isValid" color="primary">
+      <ion-button (click)="generate()" [disabled]="!isValid">
         <ion-icon [name]="isEditMode ? 'save-outline' : 'checkmark-circle-outline'" slot="icon-only"></ion-icon>
       </ion-button>
     </ion-buttons>
