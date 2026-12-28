@@ -177,7 +177,12 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
           : resolveFieldPresetEntries(reqCfg.positionPresets, this.appService.currentUser)
         : Array.isArray(reqCfg.availableSourceOfFundingPresets)
           ? reqCfg.availableSourceOfFundingPresets
-          : resolveFieldPresetEntries(reqCfg.sourceOfFundingPresets, this.appService.currentUser);
+          : resolveFieldPresetEntries(
+              reqCfg.sourceOfFundingPresets,
+              this.appService.currentUser,
+              undefined,
+              reqCfg.positionPresets
+            );
     return Array.isArray(rawList) ? rawList : [];
   }
 
@@ -1769,6 +1774,16 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
     return this.isValidDomesticAccount(val) || this.isValidInternationalIban(val);
   }
 
+  public get isExpectedDateOrderInvalid(): boolean {
+    const first = String(this.request?.expectedFirstExpenseDate || '').trim();
+    const last = String(this.request?.expectedLastExpenseDate || '').trim();
+    return (
+      /^\d{4}-\d{2}-\d{2}$/.test(first) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(last) &&
+      last < first
+    );
+  }
+
   public isFieldInvalid(field: string): boolean {
     if (!this.hasAttemptedSubmit) return false;
     switch (field) {
@@ -1819,6 +1834,17 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
       }
       case 'explanationAndBudget':
         return this.request.requestType === 'ADVANCE_PAYMENT' && !this.request.explanationAndBudget?.trim();
+      case 'expectedFirstExpenseDate':
+        return (
+          this.request.requestType === 'ADVANCE_PAYMENT' &&
+          !/^\d{4}-\d{2}-\d{2}$/.test(String(this.request.expectedFirstExpenseDate || '').trim())
+        );
+      case 'expectedLastExpenseDate': {
+        if (this.request.requestType !== 'ADVANCE_PAYMENT') return false;
+        const last = String(this.request.expectedLastExpenseDate || '').trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(last)) return true;
+        return this.isExpectedDateOrderInvalid;
+      }
       case 'delegationFormAttachment':
         return this.request.requestType === 'DELEGATION_SETTLEMENT' && !this.request.delegationFormAttachment;
       case 'ticketAttachments':
@@ -2341,6 +2367,14 @@ export class RequestFormPage implements OnInit, AfterViewInit, OnDestroy, ViewWi
         return false;
       }
       if (!this.request.explanationAndBudget?.trim()) {
+        return false;
+      }
+      const firstDate = String(this.request.expectedFirstExpenseDate || '').trim();
+      const lastDate = String(this.request.expectedLastExpenseDate || '').trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(firstDate) || !/^\d{4}-\d{2}-\d{2}$/.test(lastDate)) {
+        return false;
+      }
+      if (lastDate < firstDate) {
         return false;
       }
     } else if (this.request.requestType === 'DELEGATION_SETTLEMENT') {

@@ -545,13 +545,17 @@
 .copy-field-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
+  justify-content: flex-start;
+  gap: 0.4rem;
   min-width: 0;
 
   .cell-val {
-    flex: 1;
+    flex: 0 1 auto;
     min-width: 0;
+  }
+
+  .copy-mini-btn {
+    flex-shrink: 0;
   }
 
   &.iban-highlight-row {
