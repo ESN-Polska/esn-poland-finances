@@ -1168,8 +1168,8 @@ export const DEFAULT_BANK_EXPORT_SETTINGS: BankExportSettings = {
   reimbursementTitleTemplate: 'Zwrot za opłaconą fakturę numer {invoiceNumber}',
   reimbursementMultipleTitleTemplate: 'Zwrot za opłacone faktury numer {invoiceNumbers}',
   invoiceToPayTitleTemplate: 'Faktura numer {invoiceNumber}',
-  advanceTitleTemplate: 'Zaliczka numer XX/{year}',
-  delegationTitleTemplate: 'Delegacja numer XX/{year}',
+  advanceTitleTemplate: 'Zaliczka numer {advanceNumber}',
+  delegationTitleTemplate: 'Delegacja numer {delegationNumber}',
   detectUnresolvedPlaceholders: true,
   unresolvedPlaceholderTag: 'XX'
 };

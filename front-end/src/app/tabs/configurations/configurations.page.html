@@ -2123,6 +2123,7 @@
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
             <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{advanceNumber}')" [innerText]="'{advanceNumber}'"></ion-chip>
             <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
             <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
             <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('advanceTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
@@ -2143,6 +2144,7 @@
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
             <span class="chipLabel">{{ 'CONFIGURATIONS.INSERT_PLACEHOLDER' | translate }}:</span>
+            <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{delegationNumber}')" [innerText]="'{delegationNumber}'"></ion-chip>
             <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{year}')" [innerText]="'{year}'"></ion-chip>
             <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{displayId}')" [innerText]="'{displayId}'"></ion-chip>
             <ion-chip outline size="small" (mousedown)="$event.preventDefault()" (click)="insertBankTitlePlaceholder('delegationTitleTemplate', '{applicantName}')" [innerText]="'{applicantName}'"></ion-chip>
