@@ -447,6 +447,10 @@ class RequestsHandler extends ResourceController {
       }
     }
     delete body.adminRemarks;
+    delete body.delegationCorrected;
+    delete body.delegationCorrectedAmount;
+    delete body.delegationCorrectionNote;
+    delete body.delegationCorrectedAt;
     delete body.paymentConfirmationAttachment;
     delete body.paymentConfirmationAttachments;
     delete body.statusHistory;
@@ -730,6 +734,10 @@ class RequestsHandler extends ResourceController {
       ]);
       if (!canManage) {
         protectedFields.add('adminRemarks');
+        protectedFields.add('delegationCorrected');
+        protectedFields.add('delegationCorrectedAmount');
+        protectedFields.add('delegationCorrectionNote');
+        protectedFields.add('delegationCorrectedAt');
         protectedFields.add('paymentConfirmationAttachment');
         protectedFields.add('paymentConfirmationAttachments');
       }
@@ -881,6 +889,20 @@ class RequestsHandler extends ResourceController {
     }
     delete updates.threadEmailSubject;
     delete updates.userNotificationEmail;
+    delete updates.delegationCorrectedAt;
+
+    if (canManage && existing.requestType === 'DELEGATION_SETTLEMENT') {
+      if (updates.delegationCorrected === true) {
+        updates.delegationCorrectedAt =
+          existing.delegationCorrected && existing.delegationCorrectedAt
+            ? existing.delegationCorrectedAt
+            : now.toISOString().substring(0, 10);
+      } else if (updates.delegationCorrected === false) {
+        updates.delegationCorrectedAmount = undefined;
+        updates.delegationCorrectionNote = undefined;
+        updates.delegationCorrectedAt = undefined;
+      }
+    }
 
     const updated = new FinancialRequest({
       ...existing,
@@ -1678,6 +1700,10 @@ class RequestsHandler extends ResourceController {
     parseOptionalFiniteNumber(body.totalVatAmount, 'totalVatAmount');
     const reqPLN = parseOptionalFiniteNumber(body.requestedAmountPLN, 'requestedAmountPLN');
     const delAmount = parseOptionalFiniteNumber(body.delegationTotalAmount, 'delegationTotalAmount');
+    const delCorrectedAmount =
+      body.delegationCorrectedAmount === '' || body.delegationCorrectedAmount === null
+        ? undefined
+        : parseOptionalFiniteNumber(body.delegationCorrectedAmount, 'delegationCorrectedAmount');
 
     if (totalGross !== undefined && totalGross > maxFinancialAmount) {
       throw new HandledError(`Total gross amount exceeds maximum allowed limit (${maxFinancialAmount})`);
@@ -1687,6 +1713,9 @@ class RequestsHandler extends ResourceController {
     }
     if (delAmount !== undefined && delAmount > maxFinancialAmount) {
       throw new HandledError(`Delegation total amount exceeds maximum allowed limit (${maxFinancialAmount})`);
+    }
+    if (delCorrectedAmount !== undefined && delCorrectedAmount > maxFinancialAmount) {
+      throw new HandledError(`Delegation corrected amount exceeds maximum allowed limit (${maxFinancialAmount})`);
     }
   }
 
