@@ -2748,6 +2748,14 @@
                 <ion-badge mode="ios" color="medium" class="presetBadge" *ngIf="!preset.enabled">
                   {{ 'CONFIGURATIONS.PRESET_HIDDEN_BADGE' | translate }}
                 </ion-badge>
+                <ion-badge
+                  mode="ios"
+                  [color]="linkedWarn.color"
+                  class="presetBadge"
+                  *ngIf="getPresetLinkedPositionWarning(preset) as linkedWarn"
+                >
+                  {{ linkedWarn.key | translate }}
+                </ion-badge>
               </div>
               <p class="presetMeta">{{ getPresetSecondaryLabel(preset) }}</p>
               <p class="presetRulesSummary" *ngIf="preset.visibility === 'RESTRICTED'">
