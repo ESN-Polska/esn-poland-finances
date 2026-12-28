@@ -14,7 +14,7 @@
   (saveClicked)="save()"
 >
   <ion-button
-    *ngIf="!isNew"
+    *ngIf="!isNew && stateService.canExportSubtab('ADVANCES')"
     drawer-footer-actions
     fill="outline"
     size="small"
@@ -51,7 +51,7 @@
     <ion-toolbar>
       <div class="modalFooterActions">
         <ion-button
-          *ngIf="!isNew"
+          *ngIf="!isNew && stateService.canExportSubtab('ADVANCES')"
           fill="outline"
           color="medium"
           [disabled]="exportingPdf"

@@ -417,6 +417,7 @@
               <td class="colActions" (click)="$event.stopPropagation()">
                 <div class="actionsRow">
                   <button
+                    *ngIf="stateService.canExportSubtab('ADVANCES')"
                     type="button"
                     class="actionIconBtn"
                     [disabled]="exportingPdfId === adv.id"

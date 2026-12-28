@@ -618,6 +618,18 @@
   }
 }
 
+ion-footer {
+  border-top: 1px solid var(--ion-color-step-200, #e2e8f0);
+  background: var(--ion-card-background, #ffffff);
+
+  ion-toolbar {
+    --background: var(--ion-card-background, #ffffff);
+    --color: var(--text-dark, #1e293b);
+    --border-width: 0;
+    --min-height: 52px;
+  }
+}
+
 .modalFooterActions {
   display: flex;
   align-items: center;
@@ -689,7 +701,19 @@
 }
 
 @media (max-width: 560px) {
-  .modalFooterActions {
+  ion-footer {
+  border-top: 1px solid var(--ion-color-step-200, #e2e8f0);
+  background: var(--ion-card-background, #ffffff);
+
+  ion-toolbar {
+    --background: var(--ion-card-background, #ffffff);
+    --color: var(--text-dark, #1e293b);
+    --border-width: 0;
+    --min-height: 52px;
+  }
+}
+
+.modalFooterActions {
     flex-direction: column-reverse;
     align-items: stretch;
     gap: 4px;
@@ -731,6 +755,16 @@
 
 :host-context(body.dark),
 body.dark {
+  ion-footer {
+    border-top-color: rgba(255, 255, 255, 0.1);
+    background: var(--ion-card-background, #1e293b);
+
+    ion-toolbar {
+      --background: var(--ion-card-background, #1e293b);
+      --color: #f1f5f9;
+    }
+  }
+
   .modeTabs .modeTabBtn,
   .quickPeriodsRow .chipBtn {
     background: var(--ion-card-background, #1e293b);

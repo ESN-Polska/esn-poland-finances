@@ -615,6 +615,7 @@ export class AdvancesSubtabComponent implements OnInit, OnDestroy {
 
   async exportAdvancePdf(adv: AdvanceRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.stateService.canExportSubtab('ADVANCES')) return;
     if (!adv?.id || this.exportingPdfId) return;
     const isEn = this.app.currentLanguage === 'en';
     if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;

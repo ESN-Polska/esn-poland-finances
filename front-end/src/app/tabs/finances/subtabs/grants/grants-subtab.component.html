@@ -248,6 +248,7 @@
               <td class="colActions" (click)="$event.stopPropagation()">
                 <div class="actionsRow">
                   <button
+                    *ngIf="stateService.canExportSubtab('GRANTS')"
                     type="button"
                     class="actionIconBtn"
                     [disabled]="exportingPdfId === g.id"
@@ -257,6 +258,7 @@
                     <ion-icon name="print-outline"></ion-icon>
                   </button>
                   <button
+                    *ngIf="stateService.canExportSubtab('GRANTS')"
                     type="button"
                     class="actionIconBtn"
                     [disabled]="exportingZipId === g.id"

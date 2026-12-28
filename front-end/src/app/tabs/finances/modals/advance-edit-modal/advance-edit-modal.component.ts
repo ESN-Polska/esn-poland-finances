@@ -6,6 +6,7 @@ import { AdvanceDelegationSummary, AdvanceDocumentSummary, AdvanceRecord } from 
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { Currency } from '@models/financial-request.model';
 import { FinancesService } from '../../../../services/finances.service';
+import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
@@ -34,6 +35,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   private requestsService = inject(RequestsService);
   private router = inject(Router);
   private app = inject(AppService);
+  public stateService = inject(FinancesStateService);
   private translate = inject(TranslateService);
 
   @Input() advance?: AdvanceRecord;
@@ -724,6 +726,7 @@ export class AdvanceEditModalComponent implements OnInit, OnChanges, FinancesDra
   }
 
   public async exportSummaryPdf(): Promise<void> {
+    if (!this.stateService.canExportSubtab('ADVANCES')) return;
     if (this.isNew || !this.advance || this.exportingPdf) return;
     const isEn = this.app.currentLanguage === 'en';
     if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;

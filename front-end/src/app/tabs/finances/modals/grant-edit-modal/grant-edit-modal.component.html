@@ -17,7 +17,7 @@
   (saveClicked)="save()"
 >
   <ion-button
-    *ngIf="!isNew"
+    *ngIf="!isNew && stateService.canExportSubtab('GRANTS')"
     drawer-footer-actions
     fill="outline"
     size="small"
@@ -30,7 +30,7 @@
     {{ 'FINANCES.GRANTS.EXPORT_SINGLE_PDF_BTN' | translate }}
   </ion-button>
   <ion-button
-    *ngIf="!isNew"
+    *ngIf="!isNew && stateService.canExportSubtab('GRANTS')"
     drawer-footer-actions
     fill="outline"
     size="small"
@@ -67,7 +67,7 @@
     <ion-toolbar>
       <div class="modalFooterActions">
         <ion-button
-          *ngIf="!isNew"
+          *ngIf="!isNew && stateService.canExportSubtab('GRANTS')"
           fill="outline"
           color="medium"
           [disabled]="exportingPdf"
@@ -78,7 +78,7 @@
           {{ 'FINANCES.GRANTS.EXPORT_SINGLE_PDF_BTN' | translate }}
         </ion-button>
         <ion-button
-          *ngIf="!isNew"
+          *ngIf="!isNew && stateService.canExportSubtab('GRANTS')"
           fill="outline"
           color="medium"
           [disabled]="exportingZip"

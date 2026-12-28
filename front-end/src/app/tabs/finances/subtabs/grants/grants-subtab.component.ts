@@ -555,6 +555,7 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
 
   async exportGrantPdf(g: GrantRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.stateService.canExportSubtab('GRANTS')) return;
     if (!g?.id || this.exportingPdfId) return;
     const isEn = this.app.currentLanguage === 'en';
     if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
@@ -598,6 +599,7 @@ export class GrantsSubtabComponent implements OnInit, OnDestroy {
 
   async exportGrantPackageZip(g: GrantRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
+    if (!this.stateService.canExportSubtab('GRANTS')) return;
     if (!g?.id || this.exportingZipId) return;
     const isEn = this.app.currentLanguage === 'en';
     if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;

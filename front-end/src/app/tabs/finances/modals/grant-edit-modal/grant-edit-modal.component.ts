@@ -30,6 +30,7 @@ import {
 } from '@models/subledgers.model';
 import { AppService } from '../../../../app.service';
 import { FinancesService } from '../../../../services/finances.service';
+import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { MediaService } from '../../../../common/media.service';
 import { loadGrantPdfContext } from '../../utils/grant-summary-pdf-loader.util';
@@ -66,6 +67,7 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
   private mediaService = inject(MediaService);
   private translate = inject(TranslateService);
   public app = inject(AppService);
+  public stateService = inject(FinancesStateService);
   private uploadTracker = this.mediaService.createSessionUploadTracker();
 
   @Input() grant?: GrantRecord;
@@ -749,6 +751,7 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
   }
 
   public async exportSummaryPdf(): Promise<void> {
+    if (!this.stateService.canExportSubtab('GRANTS')) return;
     if (this.isNew || !this.grant || this.exportingPdf) return;
     const isEn = this.app.currentLanguage === 'en';
     if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
@@ -781,6 +784,7 @@ export class GrantEditModalComponent implements OnInit, OnChanges, OnDestroy, Fi
   }
 
   public async exportPackageZip(): Promise<void> {
+    if (!this.stateService.canExportSubtab('GRANTS')) return;
     if (this.isNew || !this.grant || this.exportingZip) return;
     const isEn = this.app.currentLanguage === 'en';
     if (!(await this.app.ensureDocumentExportConfigured(isEn ? 'en' : 'pl'))) return;
