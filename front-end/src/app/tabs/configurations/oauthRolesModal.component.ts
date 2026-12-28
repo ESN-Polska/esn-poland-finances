@@ -1,7 +1,8 @@
 import { Component, Input, OnInit } from '@angular/core';
 import { AlertController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
+import { DEFAULT_CONFIGURATIONS, OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
+import { AppService } from '@app/app.service';
 
 @Component({
   selector: 'app-oauth-roles-modal',
@@ -42,7 +43,7 @@ import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
             </div>
             <div class="spreadsheetLinkWrapper">
               <a
-                href="https://docs.google.com/spreadsheets/d/e/2PACX-1vRdzqFX1zRyOoAZxsrAWYxEuE0xs_0hX-8Jk10yAwEeC-WE81W2orTtkYjCPH-lrBsGu_lB-bbzlaKf/pubhtml?urp=gmail_link#"
+                [href]="spreadsheetUrl"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="spreadsheetLink"
@@ -210,6 +211,9 @@ import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
         background: rgba(255, 255, 255, 0.04);
         border-color: rgba(255, 255, 255, 0.1);
       }
+      :host-context(body.dark) .spreadsheetLink {
+        color: #38bdf8;
+      }
     `
   ]
 })
@@ -223,10 +227,18 @@ export class OAuthRolesModalComponent implements OnInit {
     return this.rawText.split('\n').filter(line => line.trim().length > 0).length;
   }
 
+  get spreadsheetUrl(): string {
+    return (
+      (this.app.configurations?.oauthRolesSpreadsheetURL || '').trim() ||
+      DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL
+    );
+  }
+
   constructor(
     private modalCtrl: ModalController,
     private alertCtrl: AlertController,
-    private translate: TranslateService
+    private translate: TranslateService,
+    private app: AppService
   ) {}
 
   ngOnInit(): void {

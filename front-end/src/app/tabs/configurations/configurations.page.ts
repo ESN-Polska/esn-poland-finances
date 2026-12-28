@@ -31,6 +31,7 @@ import {
   Configurations,
   ConfigurationPageSection,
   CustomRole,
+  DEFAULT_CONFIGURATIONS,
   DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER,
   BuiltInRole,
   GuestInvitation,
@@ -1892,6 +1893,83 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (this.configurations?.delegationInstructionsURL) {
       window.open(this.configurations.delegationInstructionsURL, '_blank', 'noopener,noreferrer');
     }
+  }
+
+  get oauthRolesSpreadsheetUrl(): string {
+    return (
+      (this.configurations?.oauthRolesSpreadsheetURL || '').trim() ||
+      DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL
+    );
+  }
+
+  get isOAuthRolesSpreadsheetDefault(): boolean {
+    const current = (this.configurations?.oauthRolesSpreadsheetURL || '').trim();
+    return !current || current === DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL;
+  }
+
+  testOAuthRolesSpreadsheetURL(): void {
+    const url = this.oauthRolesSpreadsheetUrl;
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  async changeOAuthRolesSpreadsheetURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('CONFIGURATIONS.EDIT_OAUTH_ROLES_SPREADSHEET_URL'),
+      inputs: [
+        {
+          name: 'url',
+          type: 'url',
+          placeholder: this.translate.instant('COMMON.HTTPS_PLACEHOLDER'),
+          value: this.oauthRolesSpreadsheetUrl
+        }
+      ],
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.SAVE'),
+          handler: async (data: { url?: string }) => {
+            const trimmed = (data?.url || '').trim();
+            if (trimmed && !/^https?:\/\//i.test(trimmed)) {
+              const toast = await this.toastCtrl.create({
+                message: this.translate.instant('CONFIGURATIONS.ENTER_VALID_URL'),
+                duration: 3000,
+                color: 'warning'
+              });
+              await toast.present();
+              return false;
+            }
+            const updated = new Configurations(this.configurations);
+            updated.oauthRolesSpreadsheetURL = trimmed || DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL;
+            await this.updateConfigurations(updated);
+            return true;
+          }
+        }
+      ]
+    });
+    await alert.present();
+  }
+
+  async resetOAuthRolesSpreadsheetURL(): Promise<void> {
+    if (!this.canModifyResources()) return;
+    const alert = await this.alertCtrl.create({
+      header: this.translate.instant('COMMON.RESET_TO_DEFAULTS'),
+      message: this.translate.instant('CONFIGURATIONS.RESET_OAUTH_ROLES_SPREADSHEET_URL_CONFIRM'),
+      buttons: [
+        { text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' },
+        {
+          text: this.translate.instant('COMMON.RESET'),
+          handler: async () => {
+            const updated = new Configurations(this.configurations);
+            updated.oauthRolesSpreadsheetURL = DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL;
+            await this.updateConfigurations(updated);
+          }
+        }
+      ]
+    });
+    await alert.present();
   }
 
   async changeDelegationInstructionsURL(): Promise<void> {
@@ -5393,10 +5471,34 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   async toggleFieldPreset(
     kind: 'position' | 'sourceOfFunding',
     preset: FieldPresetOption,
-    enabled: boolean
+    enabled: boolean,
+    event?: any
   ): Promise<void> {
     if (!this.canModifyRequestsConfig()) return;
     if (preset.enabled === enabled) return;
+
+    if (enabled && preset.visibility === 'RESTRICTED') {
+      const hasRoles = (preset.rolePatterns || []).length > 0;
+      const hasUsers = (preset.usernames || []).length > 0;
+      const hasLinkedPos =
+        kind === 'sourceOfFunding' && (preset.positionPresetIds || []).length > 0;
+      if (!hasRoles && !hasUsers && !hasLinkedPos) {
+        if (event?.target) {
+          event.target.checked = false;
+        }
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant(
+            kind === 'sourceOfFunding'
+              ? 'CONFIGURATIONS.PRESET_RULES_REQUIRED_FUNDING'
+              : 'CONFIGURATIONS.PRESET_RULES_REQUIRED'
+          ),
+          duration: 3500,
+          color: 'warning'
+        });
+        await toast.present();
+        return;
+      }
+    }
 
     const updated = new Configurations(this.configurations);
     const key = kind === 'position' ? 'positionPresets' : 'sourceOfFundingPresets';
@@ -5422,7 +5524,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         : [];
 
     const blockingFunding = linkedFunding.filter(f => {
-      if (f.visibility !== 'RESTRICTED') return false;
+      if (f.visibility !== 'RESTRICTED' || !f.enabled) return false;
       const remainingRoles = (f.rolePatterns || []).length;
       const remainingUsers = (f.usernames || []).length;
       const remainingPositions = (f.positionPresetIds || []).filter(id => id !== preset.id).length;

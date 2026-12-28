@@ -1,7 +1,7 @@
 import { Component, DestroyRef, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
+import { DEFAULT_CONFIGURATIONS, OAUTH_ROLE_OPTIONS } from '@models/configurations.model';
 import {
   getMeetingFolderDisplayName,
   MeetingFolderRecord,
@@ -40,6 +40,13 @@ export class SubBudgetEditModalComponent implements OnInit, OnChanges, FinancesD
   private financesService = inject(FinancesService);
   private usersService = inject(UsersService);
   private app = inject(AppService);
+
+  public get oauthRolesSpreadsheetUrl(): string {
+    return (
+      (this.app.configurations?.oauthRolesSpreadsheetURL || '').trim() ||
+      DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL
+    );
+  }
   private translate = inject(TranslateService);
 
   @Input() meeting?: MeetingRecord;

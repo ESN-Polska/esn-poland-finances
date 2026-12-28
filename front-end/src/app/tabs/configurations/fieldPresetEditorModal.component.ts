@@ -2,6 +2,7 @@ import { Component, Input, OnInit } from '@angular/core';
 import { ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
+  DEFAULT_CONFIGURATIONS,
   FIELD_PRESET_LABEL_MAX_LENGTH,
   FieldPresetOption,
   FieldPresetVisibility,
@@ -35,7 +36,7 @@ import { AppService } from '@app/app.service';
           }}
         </ion-title>
         <ion-buttons slot="end">
-          <ion-button [title]="'COMMON.SAVE' | translate" (click)="save()" color="primary">
+          <ion-button [title]="'COMMON.SAVE' | translate" (click)="save()">
             <ion-icon name="checkmark-circle-outline" slot="icon-only"></ion-icon>
           </ion-button>
         </ion-buttons>
@@ -139,7 +140,25 @@ import { AppService } from '@app/app.service';
                 <ion-label>{{ 'CONFIGURATIONS.PRESET_NO_POSITIONS_DEFINED' | translate }}</ion-label>
               </ion-item>
 
-              <div class="linkedPositionsList" *ngIf="positionPresets?.length">
+              <div class="quickRolesToggleRow" *ngIf="positionPresets?.length">
+                <button
+                  type="button"
+                  class="quickRolesToggleBtn"
+                  (click)="showLinkedPositions = !showLinkedPositions"
+                >
+                  <ion-icon [name]="showLinkedPositions ? 'chevron-up-outline' : 'chevron-down-outline'"></ion-icon>
+                  <span>
+                    {{
+                      (showLinkedPositions
+                        ? 'CONFIGURATIONS.PRESET_HIDE_LINKED_POSITIONS'
+                        : 'CONFIGURATIONS.PRESET_SHOW_LINKED_POSITIONS'
+                      ) | translate:{ count: positionPresets.length }
+                    }}
+                  </span>
+                </button>
+              </div>
+
+              <div class="linkedPositionsList" *ngIf="showLinkedPositions && positionPresets?.length">
                 <button
                   type="button"
                   class="linkedPositionRow"
@@ -172,7 +191,15 @@ import { AppService } from '@app/app.service';
                 </button>
               </div>
 
-              <div class="selectedChipsBlock" *ngIf="missingPositionPresetIds.length > 0">
+              <div class="selectedChipsBlock" *ngIf="selectedPositionPresets.length > 0 || missingPositionPresetIds.length > 0">
+                <ion-chip *ngFor="let pos of selectedPositionPresets" color="primary" outline="true">
+                  <ion-label>
+                    {{ getPositionOptionLabel(pos) }}
+                    <span *ngIf="pos.visibility === 'PUBLIC'"> ({{ 'CONFIGURATIONS.PRESET_VISIBILITY_PUBLIC' | translate }})</span>
+                    <span *ngIf="!pos.enabled"> ({{ 'CONFIGURATIONS.PRESET_HIDDEN_BADGE' | translate }})</span>
+                  </ion-label>
+                  <ion-icon name="close-circle" (click)="removePositionPreset(pos.id)"></ion-icon>
+                </ion-chip>
                 <ion-chip *ngFor="let missingId of missingPositionPresetIds" color="danger" outline="true" class="missingPosChip">
                   <ion-label>{{ 'CONFIGURATIONS.PRESET_MISSING_POSITION_BADGE' | translate }}: {{ missingId }}</ion-label>
                   <ion-icon name="close-circle" (click)="removePositionPreset(missingId)"></ion-icon>
@@ -195,10 +222,37 @@ import { AppService } from '@app/app.service';
               <ion-label>
                 <h2>{{ 'CONFIGURATIONS.PRESET_ROLES_TITLE' | translate }}</h2>
                 <p>{{ 'CONFIGURATIONS.PRESET_ROLES_I' | translate }}</p>
+                <a
+                  [href]="oauthRolesSpreadsheetUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="spreadsheetLink"
+                >
+                  <ion-icon name="open-outline"></ion-icon>
+                  <span>{{ 'CONFIGURATIONS.OAUTH_ROLES_SPREADSHEET_LINK' | translate }}</span>
+                </a>
               </ion-label>
             </ion-list-header>
 
-            <div class="quickChipsBlock" *ngIf="quickRolePatterns.length > 0">
+            <div class="quickRolesToggleRow" *ngIf="quickRolePatterns.length > 0">
+              <button
+                type="button"
+                class="quickRolesToggleBtn"
+                (click)="showQuickRoles = !showQuickRoles"
+              >
+                <ion-icon [name]="showQuickRoles ? 'chevron-up-outline' : 'chevron-down-outline'"></ion-icon>
+                <span>
+                  {{
+                    (showQuickRoles
+                      ? 'CONFIGURATIONS.PRESET_HIDE_QUICK_ROLES'
+                      : 'CONFIGURATIONS.PRESET_SHOW_QUICK_ROLES'
+                    ) | translate:{ count: quickRolePatterns.length }
+                  }}
+                </span>
+              </button>
+            </div>
+
+            <div class="quickChipsBlock" *ngIf="showQuickRoles && quickRolePatterns.length > 0">
               <button
                 type="button"
                 class="quickChip"
@@ -365,6 +419,25 @@ import { AppService } from '@app/app.service';
         flex-shrink: 0;
         margin-top: 2px;
       }
+      .spreadsheetLink {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 6px;
+        color: var(--ion-color-primary, #0055b8);
+        font-size: 0.82rem;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .spreadsheetLink:hover {
+        text-decoration: underline;
+      }
+      .spreadsheetLink ion-icon {
+        font-size: 0.95rem;
+      }
+      :host-context(body.dark) .spreadsheetLink {
+        color: #38bdf8;
+      }
       .duplicateWarning {
         display: flex;
         align-items: flex-start;
@@ -384,6 +457,30 @@ import { AppService } from '@app/app.service';
         flex-shrink: 0;
         margin-top: 2px;
       }
+      .quickRolesToggleRow {
+        margin: 4px 0 8px;
+      }
+      .quickRolesToggleBtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--ion-color-step-200, #cbd5e1);
+        background: var(--ion-card-background, #ffffff);
+        color: var(--text-dark);
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
+      }
+      .quickRolesToggleBtn:hover {
+        border-color: var(--ion-color-primary, #00aeef);
+        color: var(--ion-color-primary, #00aeef);
+      }
+      .quickRolesToggleBtn ion-icon {
+        font-size: 0.95rem;
+      }
       .quickChipsBlock {
         display: flex;
         flex-wrap: wrap;
@@ -391,8 +488,8 @@ import { AppService } from '@app/app.service';
         margin-bottom: 10px;
       }
       .quickChip {
-        border: 1px solid var(--border-color);
-        background: var(--bg-card);
+        border: 1px solid var(--ion-color-step-250, #cbd5e1);
+        background: var(--ion-card-background, #ffffff);
         color: var(--text-dark);
         border-radius: 999px;
         padding: 5px 10px;
@@ -400,6 +497,10 @@ import { AppService } from '@app/app.service';
         font-family: monospace;
         cursor: pointer;
         transition: all 0.15s ease;
+      }
+      .quickChip:hover:not(.selected) {
+        border-color: var(--ion-color-primary, #00aeef);
+        color: var(--ion-color-primary, #00aeef);
       }
       .quickChip.selected {
         background: var(--ion-color-primary, #00aeef);
@@ -586,9 +687,18 @@ import { AppService } from '@app/app.service';
         --border-radius: 8px;
         font-weight: 600;
       }
+      :host-context(body.dark) .quickRolesToggleBtn {
+        background: rgba(255, 255, 255, 0.05);
+        border-color: rgba(255, 255, 255, 0.16);
+        color: #f8fafc;
+      }
+      :host-context(body.dark) .quickRolesToggleBtn:hover {
+        border-color: #38bdf8;
+        color: #38bdf8;
+      }
       :host-context(body.dark) .quickChip:not(.selected) {
         background: rgba(255, 255, 255, 0.05);
-        border-color: rgba(255, 255, 255, 0.14);
+        border-color: rgba(255, 255, 255, 0.16);
       }
       :host-context(body.dark) .linkedPositionRow {
         background: rgba(255, 255, 255, 0.04);
@@ -641,6 +751,8 @@ export class FieldPresetEditorModalComponent implements OnInit {
   public validationError = '';
 
   public quickRolePatterns: string[] = [];
+  public showQuickRoles = false;
+  public showLinkedPositions = false;
 
   constructor(
     private modalCtrl: ModalController,
@@ -668,6 +780,13 @@ export class FieldPresetEditorModalComponent implements OnInit {
     return resolveFieldPresetLabel(pos?.label, this.translate.currentLang || 'pl');
   }
 
+  public get oauthRolesSpreadsheetUrl(): string {
+    return (
+      (this.app.configurations?.oauthRolesSpreadsheetURL || '').trim() ||
+      DEFAULT_CONFIGURATIONS.oauthRolesSpreadsheetURL
+    );
+  }
+
   public hasPositionPreset(posId: string): boolean {
     return this.positionPresetIds.includes(posId);
   }
@@ -685,6 +804,11 @@ export class FieldPresetEditorModalComponent implements OnInit {
 
   public removePositionPreset(posId: string): void {
     this.positionPresetIds = this.positionPresetIds.filter(id => id !== posId);
+  }
+
+  public get selectedPositionPresets(): FieldPresetOption[] {
+    if (this.kind !== 'sourceOfFunding') return [];
+    return (this.positionPresets || []).filter(p => this.positionPresetIds.includes(p.id));
   }
 
   public get missingPositionPresetIds(): string[] {
@@ -890,6 +1014,7 @@ export class FieldPresetEditorModalComponent implements OnInit {
     const hasLinkedPositions = this.kind === 'sourceOfFunding' && this.positionPresetIds.length > 0;
     if (
       this.visibility === 'RESTRICTED' &&
+      this.enabled &&
       this.rolePatterns.length === 0 &&
       this.usernames.length === 0 &&
       !hasLinkedPositions

@@ -914,24 +914,23 @@
         </ion-label>
       </ion-list-header>
 
-      <!-- Delegation Settlement Sheet URL -->
+      <!-- ESN Accounts OAuth Roles Spreadsheet URL -->
       <ion-item class="resourceItem resourceItemMultiActions">
         <div class="stackedActionContent">
-          <div class="stackedActionLabel">{{ 'CONFIGURATIONS.DELEGATION_SHEET_URL' | translate }}</div>
+          <div class="stackedActionLabel">{{ 'CONFIGURATIONS.OAUTH_ROLES_SPREADSHEET_URL' | translate }}</div>
           <div class="stackedActionMain">
             <ion-input
               class="stackedActionInput"
               readonly
               [placeholder]="'COMMON.HTTPS_PLACEHOLDER' | translate"
-              [value]="configurations.delegationSettlementSheetURL || ''"
+              [value]="oauthRolesSpreadsheetUrl"
             ></ion-input>
             <div class="stackedActionButtons">
               <ion-button
                 fill="clear"
                 size="small"
                 color="primary"
-                *ngIf="configurations.delegationSettlementSheetURL"
-                (click)="testDelegationSheetURL()"
+                (click)="testOAuthRolesSpreadsheetURL()"
                 [title]="'COMMON.OPEN' | translate"
               >
                 <ion-icon name="open-outline" slot="icon-only"></ion-icon>
@@ -941,109 +940,25 @@
                 size="small"
                 color="medium"
                 *ngIf="canModifyResources()"
-                (click)="changeDelegationSheetURL()"
+                (click)="changeOAuthRolesSpreadsheetURL()"
                 [title]="'COMMON.EDIT' | translate"
               >
                 <ion-icon name="pencil" slot="icon-only"></ion-icon>
-              </ion-button>
-              <ion-button
-                fill="clear"
-                size="small"
-                color="primary"
-                *ngIf="canModifyResources()"
-                (click)="delegationFileInput.click()"
-                [title]="'COMMON.UPLOAD' | translate"
-              >
-                <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
-              </ion-button>
-              <ion-button
-                fill="clear"
-                size="small"
-                color="danger"
-                *ngIf="canModifyResources() && configurations.delegationSettlementSheetURL"
-                (click)="clearDelegationSheetURL()"
-                [title]="'COMMON.DELETE' | translate"
-              >
-                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
-              </ion-button>
-            </div>
-          </div>
-        </div>
-        <ion-note slot="helper">{{ 'CONFIGURATIONS.DELEGATION_SHEET_URL_I' | translate }}</ion-note>
-
-        <input
-          type="file"
-          #delegationFileInput
-          hidden
-          accept=".xlsx,.xls"
-          (change)="uploadDelegationSheetFile($event)"
-        />
-      </ion-item>
-
-      <!-- Delegation Instructions Guide URL -->
-      <ion-item class="resourceItem resourceItemMultiActions">
-        <div class="stackedActionContent">
-          <div class="stackedActionLabel">{{ 'CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL' | translate }}</div>
-          <div class="stackedActionMain">
-            <ion-input
-              class="stackedActionInput"
-              readonly
-              [placeholder]="'COMMON.HTTPS_PLACEHOLDER' | translate"
-              [value]="configurations.delegationInstructionsURL || ''"
-            ></ion-input>
-            <div class="stackedActionButtons">
-              <ion-button
-                fill="clear"
-                size="small"
-                color="primary"
-                *ngIf="configurations.delegationInstructionsURL"
-                (click)="testDelegationInstructionsURL()"
-                [title]="'COMMON.OPEN' | translate"
-              >
-                <ion-icon name="open-outline" slot="icon-only"></ion-icon>
               </ion-button>
               <ion-button
                 fill="clear"
                 size="small"
                 color="medium"
-                *ngIf="canModifyResources()"
-                (click)="changeDelegationInstructionsURL()"
-                [title]="'COMMON.EDIT' | translate"
+                *ngIf="canModifyResources() && !isOAuthRolesSpreadsheetDefault"
+                (click)="resetOAuthRolesSpreadsheetURL()"
+                [title]="'COMMON.RESET_TO_DEFAULTS' | translate"
               >
-                <ion-icon name="pencil" slot="icon-only"></ion-icon>
-              </ion-button>
-              <ion-button
-                fill="clear"
-                size="small"
-                color="primary"
-                *ngIf="canModifyResources()"
-                (click)="instructionsFileInput.click()"
-                [title]="'COMMON.UPLOAD' | translate"
-              >
-                <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
-              </ion-button>
-              <ion-button
-                fill="clear"
-                size="small"
-                color="danger"
-                *ngIf="canModifyResources() && configurations.delegationInstructionsURL"
-                (click)="clearDelegationInstructionsURL()"
-                [title]="'COMMON.DELETE' | translate"
-              >
-                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+                <ion-icon name="refresh-outline" slot="icon-only"></ion-icon>
               </ion-button>
             </div>
           </div>
         </div>
-        <ion-note slot="helper">{{ 'CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL_I' | translate }}</ion-note>
-
-        <input
-          type="file"
-          #instructionsFileInput
-          hidden
-          accept=".pdf,.docx,.doc"
-          (change)="uploadDelegationInstructionsFile($event)"
-        />
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.OAUTH_ROLES_SPREADSHEET_URL_I' | translate }}</ion-note>
       </ion-item>
 
       <!-- Terms of Service PDF URL -->
@@ -1175,6 +1090,138 @@
           hidden
           accept=".pdf"
           (change)="uploadPrivacyPolicyFile($event)"
+        />
+      </ion-item>
+
+      <!-- Delegation Settlement Sheet URL -->
+      <ion-item class="resourceItem resourceItemMultiActions">
+        <div class="stackedActionContent">
+          <div class="stackedActionLabel">{{ 'CONFIGURATIONS.DELEGATION_SHEET_URL' | translate }}</div>
+          <div class="stackedActionMain">
+            <ion-input
+              class="stackedActionInput"
+              readonly
+              [placeholder]="'COMMON.HTTPS_PLACEHOLDER' | translate"
+              [value]="configurations.delegationSettlementSheetURL || ''"
+            ></ion-input>
+            <div class="stackedActionButtons">
+              <ion-button
+                fill="clear"
+                size="small"
+                color="primary"
+                *ngIf="configurations.delegationSettlementSheetURL"
+                (click)="testDelegationSheetURL()"
+                [title]="'COMMON.OPEN' | translate"
+              >
+                <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="medium"
+                *ngIf="canModifyResources()"
+                (click)="changeDelegationSheetURL()"
+                [title]="'COMMON.EDIT' | translate"
+              >
+                <ion-icon name="pencil" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="primary"
+                *ngIf="canModifyResources()"
+                (click)="delegationFileInput.click()"
+                [title]="'COMMON.UPLOAD' | translate"
+              >
+                <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="danger"
+                *ngIf="canModifyResources() && configurations.delegationSettlementSheetURL"
+                (click)="clearDelegationSheetURL()"
+                [title]="'COMMON.DELETE' | translate"
+              >
+                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+            </div>
+          </div>
+        </div>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.DELEGATION_SHEET_URL_I' | translate }}</ion-note>
+
+        <input
+          type="file"
+          #delegationFileInput
+          hidden
+          accept=".xlsx,.xls"
+          (change)="uploadDelegationSheetFile($event)"
+        />
+      </ion-item>
+
+      <!-- Delegation Instructions Guide URL -->
+      <ion-item class="resourceItem resourceItemMultiActions">
+        <div class="stackedActionContent">
+          <div class="stackedActionLabel">{{ 'CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL' | translate }}</div>
+          <div class="stackedActionMain">
+            <ion-input
+              class="stackedActionInput"
+              readonly
+              [placeholder]="'COMMON.HTTPS_PLACEHOLDER' | translate"
+              [value]="configurations.delegationInstructionsURL || ''"
+            ></ion-input>
+            <div class="stackedActionButtons">
+              <ion-button
+                fill="clear"
+                size="small"
+                color="primary"
+                *ngIf="configurations.delegationInstructionsURL"
+                (click)="testDelegationInstructionsURL()"
+                [title]="'COMMON.OPEN' | translate"
+              >
+                <ion-icon name="open-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="medium"
+                *ngIf="canModifyResources()"
+                (click)="changeDelegationInstructionsURL()"
+                [title]="'COMMON.EDIT' | translate"
+              >
+                <ion-icon name="pencil" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="primary"
+                *ngIf="canModifyResources()"
+                (click)="instructionsFileInput.click()"
+                [title]="'COMMON.UPLOAD' | translate"
+              >
+                <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="danger"
+                *ngIf="canModifyResources() && configurations.delegationInstructionsURL"
+                (click)="clearDelegationInstructionsURL()"
+                [title]="'COMMON.DELETE' | translate"
+              >
+                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+            </div>
+          </div>
+        </div>
+        <ion-note slot="helper">{{ 'CONFIGURATIONS.DELEGATION_INSTRUCTIONS_URL_I' | translate }}</ion-note>
+
+        <input
+          type="file"
+          #instructionsFileInput
+          hidden
+          accept=".pdf,.docx,.doc"
+          (change)="uploadDelegationInstructionsFile($event)"
         />
       </ion-item>
     </ion-list>
@@ -2437,6 +2484,15 @@
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.OAUTH_ROLES_SECTION' | translate }}</h2>
           <p>{{ 'CONFIGURATIONS.OAUTH_ROLES_SECTION_I' | translate }}</p>
+          <a
+            [href]="oauthRolesSpreadsheetUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="spreadsheetLink"
+          >
+            <ion-icon name="open-outline"></ion-icon>
+            <span>{{ 'CONFIGURATIONS.OAUTH_ROLES_SPREADSHEET_LINK' | translate }}</span>
+          </a>
         </ion-label>
         <div class="headerActionBtns" *ngIf="canModifyOptions()">
           <ion-button
@@ -2665,7 +2721,7 @@
             <div slot="end" class="presetActions" *ngIf="canModifyRequestsConfig()">
               <ion-toggle
                 [checked]="preset.enabled"
-                (ionChange)="toggleFieldPreset('position', preset, $event.detail.checked)"
+                (ionChange)="toggleFieldPreset('position', preset, $event.detail.checked, $event)"
                 [title]="'CONFIGURATIONS.PRESET_ENABLED' | translate"
               ></ion-toggle>
               <ion-button
@@ -2765,7 +2821,7 @@
             <div slot="end" class="presetActions" *ngIf="canModifyRequestsConfig()">
               <ion-toggle
                 [checked]="preset.enabled"
-                (ionChange)="toggleFieldPreset('sourceOfFunding', preset, $event.detail.checked)"
+                (ionChange)="toggleFieldPreset('sourceOfFunding', preset, $event.detail.checked, $event)"
                 [title]="'CONFIGURATIONS.PRESET_ENABLED' | translate"
               ></ion-toggle>
               <ion-button
