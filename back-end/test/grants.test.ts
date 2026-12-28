@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as vm from 'node:vm';
 import * as ExcelJS from 'exceljs';
 import * as JSZip from 'jszip';
+import { DeleteObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 
 import {
   createMockAwsEnvironment,
@@ -31,6 +32,7 @@ import {
   validateCrossGrantAllocations
 } from '../src/models/grant-execution.util';
 import {
+  cleanupOrphanedStageObjectsFromS3,
   closedYearsContainS3Key,
   extractRecordAttachmentItems,
   findRemovedFrozenAuditArchiveKeys
@@ -1473,4 +1475,126 @@ test('Closed-year auditArchiveAttachments are protected from S3 cleanup and immu
     }
   });
   assert.deepEqual(findRemovedFrozenAuditArchiveKeys(prevCfg, reopenedAndModifiedCfg), []);
+});
+
+test('cleanupOrphanedStageObjectsFromS3 preserves closed-year auditArchiveAttachments older than 24h', async () => {
+  const now = new Date('2026-12-28T03:00:00Z');
+  const oldDate = new Date('2026-12-01T10:00:00Z');
+  const xlsxKey = 'documents/dev/u_1/cashflow_2025_2025-12-31_pl.xlsx';
+  const zipKey = 'documents/dev/u_1/Finanse_Dokumenty_2025.zip';
+  const orphanKey = 'documents/dev/u_1/abandoned_temp.pdf';
+  const deletedKeys: string[] = [];
+
+  const fakeS3Client = {
+    send: async (cmd: any) => {
+      if (cmd instanceof ListObjectsV2Command) {
+        if ((cmd.input.Prefix || '') === 'documents/dev/') {
+          return {
+            IsTruncated: false,
+            Contents: [
+              { Key: xlsxKey, LastModified: oldDate },
+              { Key: zipKey, LastModified: oldDate },
+              { Key: orphanKey, LastModified: oldDate }
+            ]
+          };
+        }
+        return { IsTruncated: false, Contents: [] };
+      }
+      if (cmd instanceof DeleteObjectCommand) {
+        deletedKeys.push(cmd.input.Key || '');
+        return {};
+      }
+      throw new Error('Unexpected S3 command');
+    }
+  } as any;
+
+  const res = await cleanupOrphanedStageObjectsFromS3({
+    ddb: {
+      get: async ({ TableName }: { TableName: string }) =>
+        TableName === 'cfgs'
+          ? {
+              PK: Configurations.PK,
+              financesConfig: {
+                closedYears: {
+                  '2025': {
+                    year: 2025,
+                    isClosed: true,
+                    auditArchiveAttachments: [
+                      { fileName: 'cashflow_2025.xlsx', s3Key: xlsxKey },
+                      { fileName: 'Finanse_Dokumenty_2025.zip', s3Key: zipKey }
+                    ]
+                  }
+                }
+              }
+            }
+          : null,
+      scan: async () => []
+    },
+    s3Client: fakeS3Client,
+    bucket: 'test-media',
+    stage: 'dev',
+    tables: { configurations: 'cfgs' },
+    minAgeHours: 24,
+    now
+  });
+
+  assert.deepEqual(res.deletedKeys, [orphanKey]);
+  assert.deepEqual(deletedKeys, [orphanKey]);
+});
+
+test('PUT /financial-subledgers/grants rejects non-existent payoutTxLinks[].txId (400) and payout amounts exceeding transaction amount (400)', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedGrantsEnv(env);
+
+    // 1. Non-existent txId rejected with 400
+    const missingTxRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/financial-subledgers/grants',
+        pathParameters: { type: 'grants' },
+        user: managerUser(),
+        body: {
+          id: 'grant_bad_tx',
+          year: 2026,
+          code: 'BAD-TX-2026',
+          name: 'Bad Tx Grant',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          currency: 'PLN',
+          status: 'OPEN',
+          budgetItems: [],
+          payoutTxLinks: [{ txId: 'tx_does_not_exist', amount: 500, txCurrency: 'PLN' }]
+        }
+      })
+    );
+    assert.equal(missingTxRes.statusCode, 400);
+
+    // 2. Payout amount exceeding referenced bank transaction amount (10000) rejected with 400
+    const exceedSingleRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/financial-subledgers/grants',
+        pathParameters: { type: 'grants' },
+        user: managerUser(),
+        body: {
+          id: 'grant_exceed_tx',
+          year: 2026,
+          code: 'EXCEED-2026',
+          name: 'Exceed Tx Grant',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          currency: 'PLN',
+          status: 'OPEN',
+          budgetItems: [],
+          payoutTxLinks: [{ txId: 'tx_payout_pln', amount: 12000, txCurrency: 'PLN' }]
+        }
+      })
+    );
+    assert.equal(exceedSingleRes.statusCode, 400);
+  } finally {
+    env.restore();
+  }
 });

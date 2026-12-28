@@ -346,6 +346,7 @@ export async function resolveGrantPayoutTransactionsAndRates(params: {
   payoutTxLinks: GrantLinkedTransaction[];
   grantCurrency: GrantCurrency;
   existingLinks?: GrantLinkedTransaction[];
+  onStatusCode?: (status: number) => void;
 }): Promise<{
   payoutTxLinks: GrantLinkedTransaction[];
   payoutTxSummaries: SubledgerLinkedTxSummary[];
@@ -368,13 +369,20 @@ export async function resolveGrantPayoutTransactionsAndRates(params: {
 
   const resolvedLinks: GrantLinkedTransaction[] = [];
   const summaries: SubledgerLinkedTxSummary[] = [];
+  const allocatedByTxId = new Map<string, number>();
 
   for (const link of links) {
-    const tx = txMap.get(link.txId);
-    const txCurr: GrantCurrency = ((tx?.currency || link.txCurrency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN');
-    const txAmt = tx ? Number(tx.amount) || 0 : Number(link.txAmount ?? link.amount) || 0;
-    const txDate = String(tx?.bookingDate || tx?.operationDate || '').trim().substring(0, 10);
-    const prevLink = prevByTxId.get(link.txId);
+    const txId = String(link?.txId || '').trim();
+    const tx = txId ? txMap.get(txId) : undefined;
+    if (!tx) {
+      params.onStatusCode?.(400);
+      throw new HandledError(`Referenced payout transaction "${txId || '(empty)'}" does not exist.`);
+    }
+    const txCurr: GrantCurrency = ((tx.currency || link.txCurrency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN');
+    const txAmt = Number(tx.amount) || 0;
+    const absTxAmt = Math.abs(txAmt);
+    const txDate = String(tx.bookingDate || tx.operationDate || '').trim().substring(0, 10);
+    const prevLink = prevByTxId.get(tx.id);
 
     let exchangeRate = Number(link.exchangeRate) > 0 ? Number(link.exchangeRate) : undefined;
     let exchangeDate = String(link.exchangeDate || '').trim().substring(0, 10) || undefined;
@@ -386,13 +394,13 @@ export async function resolveGrantPayoutTransactionsAndRates(params: {
       exchangeDate = undefined;
       manualRate = false;
       if (!Number.isFinite(grantAmt) || (grantAmt === 0 && txAmt !== 0 && !prevLink)) {
-        grantAmt = roundGrant2(txAmt);
+        grantAmt = roundGrant2(absTxAmt);
       } else {
         grantAmt = roundGrant2(grantAmt);
       }
     } else {
       if (!manualRate && (!exchangeRate || !exchangeDate) && txDate) {
-        if (tx?.exchangeRate && tx.exchangeRate > 0 && tx.exchangeDate) {
+        if (tx.exchangeRate && tx.exchangeRate > 0 && tx.exchangeDate) {
           exchangeRate = tx.exchangeRate;
           exchangeDate = tx.exchangeDate;
         } else {
@@ -407,8 +415,8 @@ export async function resolveGrantPayoutTransactionsAndRates(params: {
       if (exchangeRate && exchangeRate > 0) {
         const expectedFromTx =
           txCurr === 'EUR' && params.grantCurrency === 'PLN'
-            ? roundGrant2(txAmt * exchangeRate)
-            : roundGrant2(txAmt / exchangeRate);
+            ? roundGrant2(absTxAmt * exchangeRate)
+            : roundGrant2(absTxAmt / exchangeRate);
         if (!Number.isFinite(grantAmt) || grantAmt === 0 || !prevLink) {
           grantAmt = expectedFromTx;
         } else {
@@ -419,8 +427,33 @@ export async function resolveGrantPayoutTransactionsAndRates(params: {
       }
     }
 
+    if (!Number.isFinite(grantAmt) || grantAmt <= 0) {
+      params.onStatusCode?.(400);
+      throw new HandledError(
+        `Grant payout link amount for transaction "${tx.id}" must be greater than 0.`
+      );
+    }
+
+    const maxGrantAmt =
+      txCurr === params.grantCurrency
+        ? roundGrant2(absTxAmt)
+        : exchangeRate && exchangeRate > 0
+          ? txCurr === 'EUR' && params.grantCurrency === 'PLN'
+            ? roundGrant2(absTxAmt * exchangeRate)
+            : roundGrant2(absTxAmt / exchangeRate)
+          : null;
+
+    const totalForTx = roundGrant2((allocatedByTxId.get(tx.id) || 0) + grantAmt);
+    if (maxGrantAmt !== null && totalForTx > maxGrantAmt + 0.01) {
+      params.onStatusCode?.(400);
+      throw new HandledError(
+        `Grant payout amount (${totalForTx.toFixed(2)} ${params.grantCurrency}) exceeds transaction amount (${maxGrantAmt.toFixed(2)} ${params.grantCurrency}).`
+      );
+    }
+    allocatedByTxId.set(tx.id, totalForTx);
+
     resolvedLinks.push({
-      txId: link.txId,
+      txId: tx.id,
       amount: grantAmt,
       txAmount: roundGrant2(txAmt),
       txCurrency: txCurr,
@@ -430,9 +463,7 @@ export async function resolveGrantPayoutTransactionsAndRates(params: {
       ...(link.note ? { note: String(link.note).trim() } : {})
     });
 
-    if (tx) {
-      summaries.push(toLinkedTxSummary(tx));
-    }
+    summaries.push(toLinkedTxSummary(tx));
   }
 
   return { payoutTxLinks: resolvedLinks, payoutTxSummaries: summaries };

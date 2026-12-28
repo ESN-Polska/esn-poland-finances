@@ -35,7 +35,7 @@ import {
   getSectionOriginYear
 } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
-import { AppPermission, resolveLocalizedAppTitles } from '@models/configurations.model';
+import { resolveLocalizedAppTitles } from '@models/configurations.model';
 import {
   computeRemainingDocumentAmountPln,
   extractDelegationLinkedTransactions,
@@ -500,17 +500,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canViewDocuments(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
-    );
+    return this.stateService.canAccessSubtab('DOCUMENTS');
   }
 
   formatNipDisplay(nip: string): string {
