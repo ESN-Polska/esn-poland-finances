@@ -1,6 +1,6 @@
 import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { AlertController, IonInput, IonSelect, LoadingController, ModalController, ToastController } from '@ionic/angular';
+import { AlertController, IonContent, IonInput, IonSelect, LoadingController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 
@@ -84,10 +84,43 @@ import {
   cleanPolishBankAccount,
   formatBankTransferTitle
 } from '@app/services/requests.service';
+import { normalizeSearchText } from '@models/search.util';
 import { ALL_CASHFLOW_SHEET_IDS } from '@app/tabs/finances/utils/cashflow-xlsx-export.util';
 import { loadAndGenerateFullCashflowXlsx } from '@app/tabs/finances/utils/cashflow-xlsx-loader.util';
 import { ALL_DOCUMENTS_ZIP_CATEGORIES } from '@app/tabs/finances/utils/documents-zip-export.util';
 import { buildDocumentsZipArchive } from '@app/tabs/finances/utils/documents-zip-loader.util';
+
+export type ConfigurationViewSection = 'OVERVIEW' | ConfigurationPageSection;
+
+export interface ConfigOverviewPill {
+  text: string;
+  tone: 'ok' | 'warn' | 'info' | 'neutral';
+  dot?: boolean;
+}
+
+export interface ConfigOverviewShortcut {
+  section: ConfigurationPageSection;
+  labelKey: string;
+  keywords: string;
+  anchorId?: string;
+  exportSubtab?: 'DOCUMENTS' | 'REQUESTS' | 'BANK';
+}
+
+export interface ConfigOverviewTile {
+  section: ConfigurationPageSection;
+  icon: string;
+  color: 'cyan' | 'indigo' | 'amber' | 'emerald' | 'pink' | 'slate';
+  titleKey: string;
+  descKey: string;
+  keywords: string;
+  pills: ConfigOverviewPill[];
+}
+
+export interface ConfigOverviewGroup {
+  id: 'ACCESS' | 'FINANCES_GROUP' | 'PORTALS_COMM' | 'MODULES' | 'SYSTEM';
+  titleKey: string;
+  tiles: ConfigOverviewTile[];
+}
 
 @Component({
   selector: 'app-configurations',
@@ -107,6 +140,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   configurations: Configurations =
     this.app?.configurations || new Configurations({ PK: Configurations.PK });
 
+  @ViewChild(IonContent) content?: IonContent;
   @ViewChild('customRoleSelect') customRoleSelect?: IonSelect;
   @ViewChild('adminInput') adminInput?: IonInput;
   @ViewChild('managerInput') managerInput?: IonInput;
@@ -127,11 +161,14 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   private userSub?: Subscription;
   private queryParamsSub?: Subscription;
 
-  pageSection: ConfigurationPageSection = DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER[0];
+  pageSection: ConfigurationViewSection = 'OVERVIEW';
   pageSections: ConfigurationPageSection[] =
     this.configurations?.configurationPageSectionsOrder?.length
       ? [...this.configurations.configurationPageSectionsOrder]
       : [...DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER];
+  overviewSearchQuery: string = '';
+  highlightedConfigAnchorId: string | null = null;
+  private highlightAnchorTimer?: ReturnType<typeof setTimeout>;
 
   timezones: string[] = (Intl as any).supportedValuesOf
     ? (Intl as any).supportedValuesOf('timeZone')
@@ -160,6 +197,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
   selectedOpeningBalanceYear: number = new Date().getFullYear();
   openingBalanceBudgetMap: Record<number, AnnualBudget | null> = {};
+  private openingBalanceLoadSeq: number = 0;
+  private nbpOpeningRateCache: Record<string, { rate: number; date: string }> = {};
   isOpeningBalanceLoading: boolean = false;
   isUpdatingOpeningBalanceLock: boolean = false;
   isSavingOpeningBalances: boolean = false;
@@ -263,12 +302,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         !this.canAccessPageSection(this.pageSection)
       ) {
         this.handledImpersonationSessionId = this.app.impersonationSessionId;
-        const firstAccessible = this.pageSections.find(s => this.canAccessPageSection(s));
+        const firstAccessible = this.resolveDefaultSection();
         if (firstAccessible) {
           this.pageSection = firstAccessible;
-          if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
-            this.loadUsers();
-          }
+          this.onPageSectionChange(firstAccessible);
         } else if (!this.canAccessPageSection(this.pageSection)) {
           this.app.goTo(['/t/home']);
           return;
@@ -288,29 +325,20 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       this.canAccessPageSection(targetSection)
     ) {
       this.pageSection = targetSection;
-      if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
-        this.loadUsers();
-      } else if (this.pageSection === 'FINANCES') {
-        this.initFinancesOpeningBalanceSection();
-        if (this.canReadKsef()) {
-          this.loadKsefStatus();
-        }
-      }
+      this.onPageSectionChange(targetSection);
       this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
       return;
     }
 
     if (!this.canAccessPageSection(this.pageSection)) {
-      const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
+      const accessible = this.resolveDefaultSection();
       if (accessible) {
         this.pageSection = accessible;
-        if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
-          this.loadUsers();
-        }
+        this.onPageSectionChange(accessible);
       }
-    }
-
-    if (this.pageSection === 'FINANCES') {
+    } else if (this.pageSection === 'OVERVIEW') {
+      this.maybeLoadKsefStatusForOverview();
+    } else if (this.pageSection === 'FINANCES') {
       this.initFinancesOpeningBalanceSection();
       if (this.canReadKsef()) {
         this.loadKsefStatus();
@@ -322,7 +350,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     this.userSub = this.app.user$.subscribe(user => {
       if (!user || !this.isOnConfigurationsRoute()) return;
       if (!this.canAccessPageSection(this.pageSection)) {
-        const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
+        const accessible = this.resolveDefaultSection();
         if (accessible) {
           this.pageSection = accessible;
           this.onPageSectionChange(accessible);
@@ -344,14 +372,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         this.canAccessPageSection(targetSection)
       ) {
         this.pageSection = targetSection;
-        if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
-          this.loadUsers();
-        } else if (this.pageSection === 'FINANCES') {
-          this.initFinancesOpeningBalanceSection();
-          if (this.canReadKsef()) {
-            this.loadKsefStatus();
-          }
-        }
+        this.onPageSectionChange(targetSection);
         this.app.goTo(['/t/configurations'], { replaceUrl: true, queryParams: {} });
       }
     });
@@ -368,12 +389,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
 
     if (this.app.isImpersonating) {
       this.handledImpersonationSessionId = this.app.impersonationSessionId;
-      const firstAccessible = this.pageSections.find(s => this.canAccessPageSection(s));
+      const firstAccessible = this.resolveDefaultSection();
       if (firstAccessible) {
         this.pageSection = firstAccessible;
-        if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
-          this.loadUsers();
-        }
+        this.onPageSectionChange(firstAccessible);
       } else {
         this.app.goTo(['/t/home']);
         return;
@@ -389,13 +408,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           ? paramSection
           : null;
 
-      const firstAccessible =
-        requestedSection || this.pageSections.find(s => this.canAccessPageSection(s));
+      const firstAccessible = requestedSection || this.resolveDefaultSection();
       if (firstAccessible) {
         this.pageSection = firstAccessible;
-        if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
-          this.loadUsers();
-        }
+        this.onPageSectionChange(firstAccessible);
       } else {
         this.app.goTo(['/t/home']);
         return;
@@ -412,6 +428,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.userSub?.unsubscribe();
     this.queryParamsSub?.unsubscribe();
+    if (this.highlightAnchorTimer) {
+      clearTimeout(this.highlightAnchorTimer);
+    }
   }
 
   async loadData(): Promise<void> {
@@ -442,7 +461,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       }
 
       if (this.isOnConfigurationsRoute() && !this.canAccessPageSection(this.pageSection)) {
-        const accessible = this.pageSections.find(s => this.canAccessPageSection(s));
+        const accessible = this.resolveDefaultSection();
         if (accessible) {
           this.pageSection = accessible;
         } else {
@@ -450,7 +469,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         }
       }
 
-      if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
+      if (this.pageSection === 'OVERVIEW') {
+        this.maybeLoadKsefStatusForOverview();
+      } else if (this.pageSection === 'USERS' || this.pageSection === 'ROLES') {
         this.loadUsers();
       } else if (this.pageSection === 'FINANCES' && !this.ksefConfigLoaded && !this.ksefStatusLoading) {
         this.initFinancesOpeningBalanceSection();
@@ -471,7 +492,35 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     return section;
   }
 
-  canAccessPageSection(section: ConfigurationPageSection): boolean {
+  get accessiblePageSections(): ConfigurationPageSection[] {
+    return (this.pageSections || []).filter(s => this.canAccessPageSection(s));
+  }
+
+  get showOverviewTab(): boolean {
+    return this.accessiblePageSections.length >= 2;
+  }
+
+  private resolveDefaultSection(): ConfigurationViewSection | null {
+    const accessible = this.accessiblePageSections;
+    if (accessible.length === 0) return null;
+    return accessible.length >= 2 ? 'OVERVIEW' : accessible[0];
+  }
+
+  private maybeLoadKsefStatusForOverview(): void {
+    if (
+      this.canAccessPageSection('FINANCES') &&
+      this.canReadKsef() &&
+      !this.ksefConfigLoaded &&
+      !this.ksefStatusLoading
+    ) {
+      this.loadKsefStatus();
+    }
+  }
+
+  canAccessPageSection(section: ConfigurationViewSection): boolean {
+    if (section === 'OVERVIEW') {
+      return this.showOverviewTab;
+    }
     const user = this.app.currentUser;
     if (!user) return false;
     if (user.isAdministrator || user.isAuditor) return true;
@@ -866,14 +915,19 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     return Boolean(this.app.realUser?.isAdministrator);
   }
 
-  onPageSectionChange(section: ConfigurationPageSection): void {
+  onPageSectionChange(section: ConfigurationViewSection): Promise<void> {
+    if (section === 'OVERVIEW') {
+      this.maybeLoadKsefStatusForOverview();
+      return Promise.resolve();
+    }
+    const tasks: Promise<any>[] = [];
     if (section === 'USERS' || section === 'ROLES') {
-      this.loadUsers();
+      tasks.push(Promise.resolve(this.loadUsers()));
     }
     if (section === 'FINANCES') {
-      this.initFinancesOpeningBalanceSection();
+      tasks.push(this.initFinancesOpeningBalanceSection());
       if (this.canReadKsef()) {
-        this.loadKsefStatus();
+        tasks.push(this.loadKsefStatus());
       }
     }
     if (section === 'SECTION_PORTAL') {
@@ -884,6 +938,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       this.ensureBudgetPortalConfig();
       this.syncBudgetPortalPatternsText();
     }
+    return Promise.all(tasks).then(() => {});
   }
 
   isGuestUser(u: User | any): boolean {
@@ -2718,21 +2773,42 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     return years;
   }
 
-  initFinancesOpeningBalanceSection(): void {
+  initFinancesOpeningBalanceSection(): Promise<void> {
     if (!this.selectedOpeningBalanceYear) {
       this.selectedOpeningBalanceYear = this.financesStateService.activeYear || new Date().getFullYear();
     }
-    this.loadOpeningBalanceForYear(this.selectedOpeningBalanceYear);
+    return this.loadOpeningBalanceForYear(this.selectedOpeningBalanceYear);
   }
 
   async loadOpeningBalanceForYear(year: number): Promise<void> {
     if (!year) return;
+    const seq = ++this.openingBalanceLoadSeq;
     this.isOpeningBalanceLoading = true;
+    this.prevClosingDefaults = null;
+
+    // Immediately reflect already-loaded year data if present in memory so fields never linger on stale year values
+    if (this.openingBalanceBudgetMap[year] !== undefined) {
+      await this.syncOpeningBalancesDraft(year, seq);
+      if (seq !== this.openingBalanceLoadSeq) return;
+    }
+
     try {
+      const cfgEntry = this.getClosedYearEntry(year);
+      const hasClosedFiles = Boolean(
+        cfgEntry &&
+          ((cfgEntry.financialStatementAttachments?.length || 0) > 0 ||
+            (cfgEntry.resolutionAttachments?.length || 0) > 0 ||
+            (cfgEntry.auditArchiveAttachments?.length || 0) > 0)
+      );
+
       const [budget, closedAtts] = await Promise.all([
-        this.financesService.getBudget(year).catch(() => null),
-        this.financesService.getClosedYearAttachments(year).catch(() => null)
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null),
+        hasClosedFiles
+          ? this.financesService.getClosedYearAttachments(year).catch(() => null)
+          : Promise.resolve(null)
       ]);
+      if (seq !== this.openingBalanceLoadSeq) return;
+
       this.openingBalanceBudgetMap[year] = budget;
       if (closedAtts) {
         this.closedYearSignedUrlsMap[year] = {
@@ -2740,25 +2816,39 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
           resolution: closedAtts.resolutionAttachments || [],
           auditArchive: closedAtts.auditArchiveAttachments || []
         };
+      } else if (!hasClosedFiles) {
+        this.closedYearSignedUrlsMap[year] = { statement: [], resolution: [], auditArchive: [] };
       }
-      this.prevClosingDefaults = null;
-      await this.syncOpeningBalancesDraft(year);
+      await this.syncOpeningBalancesDraft(year, seq);
     } finally {
-      this.isOpeningBalanceLoading = false;
+      if (seq === this.openingBalanceLoadSeq) {
+        this.isOpeningBalanceLoading = false;
+      }
     }
   }
 
-  private async syncOpeningBalancesDraft(year: number): Promise<void> {
+  private async syncOpeningBalancesDraft(year: number, expectedSeq?: number): Promise<void> {
     const budget = this.openingBalanceBudgetMap[year];
     const ob = budget?.openingBalances || {};
     let rate = Number(ob.eurExchangeRate) || 0;
     let date = ob.eurExchangeDate || '';
     if (!rate) {
-      const nbp = await fetchNbpRateBeforeDate('EUR', `${year}-01-01`).catch(() => null);
-      if (nbp) {
-        rate = nbp.rate;
-        date = nbp.date;
+      const targetIso = `${year}-01-01`;
+      const cached = this.nbpOpeningRateCache[targetIso];
+      if (cached) {
+        rate = cached.rate;
+        date = cached.date;
+      } else {
+        const nbp = await fetchNbpRateBeforeDate('EUR', targetIso).catch(() => null);
+        if (nbp) {
+          this.nbpOpeningRateCache[targetIso] = nbp;
+          rate = nbp.rate;
+          date = nbp.date;
+        }
       }
+    }
+    if (expectedSeq !== undefined && expectedSeq !== this.openingBalanceLoadSeq) {
+      return;
     }
     this.openingBalancesDraft = {
       bankPln: round2(Number(ob.bankPlnStartingBalance ?? ob.bankPln) || 0),
@@ -2856,8 +2946,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (!this.isOpeningBalancesDraftEditable) return;
     this.isLoadingClosingDefaults = true;
     try {
-      const nbp = await fetchNbpRateBeforeDate('EUR', `${year}-01-01`).catch(() => null);
+      const targetIso = `${year}-01-01`;
+      const nbp = await fetchNbpRateBeforeDate('EUR', targetIso).catch(() => null);
       if (nbp) {
+        this.nbpOpeningRateCache[targetIso] = nbp;
         this.openingBalancesDraft.eurExchangeRate = nbp.rate;
         this.openingBalancesDraft.eurExchangeDate = nbp.date;
       }
@@ -2920,7 +3012,7 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     try {
       let targetBudget = this.openingBalanceBudgetMap[year];
       if (!targetBudget) {
-        targetBudget = await this.financesService.getBudget(year, { forceRefresh: true }).catch(() => null);
+        targetBudget = await this.financesService.getBudget(year, { skipExecution: true, forceRefresh: true }).catch(() => null);
       }
       if (!targetBudget) {
         const orgPl = this.app.getBudgetOrganisation('pl');
@@ -5325,5 +5417,633 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     updated.requestsConfig[key] = reordered;
     this.configurations.requestsConfig[key] = [...reordered];
     await this.updateConfigurations(updated);
+  }
+
+  // ===========================================================================
+  // OVERVIEW HUB (MAIN MENU)
+  // ===========================================================================
+
+  private readonly overviewShortcutsCatalog: ConfigOverviewShortcut[] = [
+    {
+      section: 'GUESTS',
+      anchorId: 'cfg-anchor-guests-policy',
+      labelKey: 'CONFIGURATIONS.GUEST_ACCESS_TITLE',
+      keywords: 'guest access goscinny gosc bez logowania wygasanie link'
+    },
+    {
+      section: 'GUESTS',
+      anchorId: 'cfg-anchor-guests-invitations',
+      labelKey: 'CONFIGURATIONS.GUEST_INVITATIONS',
+      keywords: 'guest invites linki zaproszenia goscinne token generator'
+    },
+    {
+      section: 'USERS',
+      anchorId: 'cfg-anchor-users-directory',
+      labelKey: 'CONFIGURATIONS.USERS_DIRECTORY_TITLE',
+      keywords: 'users uzytkownicy konta directory zawieszeni blokada konto bankowe iban'
+    },
+    {
+      section: 'ROLES',
+      anchorId: 'cfg-anchor-roles-admins',
+      labelKey: 'CONFIGURATIONS.ADMINISTRATORS',
+      keywords: 'roles role administratorzy menedzerowie audytorzy uprawnienia'
+    },
+    {
+      section: 'ROLES',
+      anchorId: 'cfg-anchor-roles-custom',
+      labelKey: 'CONFIGURATIONS.CUSTOM_ROLES',
+      keywords: 'custom roles wlasne uprawnienia'
+    },
+    {
+      section: 'ROLES',
+      anchorId: 'cfg-anchor-roles-auto',
+      labelKey: 'CONFIGURATIONS.AUTOMATIC_ROLE_ASSIGNMENTS',
+      keywords: 'oauth esn accounts mapowanie automatyczne role'
+    },
+    {
+      section: 'RESOURCES',
+      anchorId: 'cfg-anchor-resources-rules',
+      labelKey: 'CONFIGURATIONS.RESOURCES_TITLE',
+      keywords: 'zasoby regulamin uchwala delegacja wzor instrukcja pdf xlsx'
+    },
+    {
+      section: 'TEMPLATES',
+      anchorId: 'cfg-anchor-templates-ses',
+      labelKey: 'CONFIGURATIONS.EMAIL_TEMPLATES',
+      keywords: 'szablony email ses powiadomienia maile'
+    },
+    {
+      section: 'EXPORTS',
+      anchorId: 'cfg-anchor-exports-entity',
+      exportSubtab: 'DOCUMENTS',
+      labelKey: 'CONFIGURATIONS.EXPORTS_DOC_ENTITY_TITLE',
+      keywords: 'eksport dokumentow podmiot nip stopka pdf'
+    },
+    {
+      section: 'EXPORTS',
+      anchorId: 'cfg-anchor-exports-csv',
+      exportSubtab: 'REQUESTS',
+      labelKey: 'CONFIGURATIONS.EXPORTS_FORMAT_TITLE',
+      keywords: 'csv eksport separator kolumny kodowanie'
+    },
+    {
+      section: 'EXPORTS',
+      anchorId: 'cfg-anchor-exports-bank',
+      exportSubtab: 'BANK',
+      labelKey: 'CONFIGURATIONS.BANK_EXPORT_TITLE',
+      keywords: 'przelewy bankowe paczka txt erste tytul przelewu'
+    },
+    {
+      section: 'REQUESTS',
+      anchorId: 'cfg-anchor-requests-general',
+      labelKey: 'CONFIGURATIONS.REQUESTS_MODULE_SETTINGS_TITLE',
+      keywords: 'wnioski limity dokumenty kwota presety stanowiska zrodlo finansowania'
+    },
+    {
+      section: 'REQUESTS',
+      anchorId: 'cfg-anchor-requests-positions',
+      labelKey: 'CONFIGURATIONS.POSITION_PRESETS_TITLE',
+      keywords: 'stanowiska presety role wnioski'
+    },
+    {
+      section: 'REQUESTS',
+      anchorId: 'cfg-anchor-requests-funding',
+      labelKey: 'CONFIGURATIONS.FUNDING_PRESETS_TITLE',
+      keywords: 'zrodlo finansowania presety wnioski'
+    },
+    {
+      section: 'FINANCES',
+      anchorId: 'cfg-anchor-finances-general',
+      labelKey: 'CONFIGURATIONS.FINANCES_GENERAL_TITLE',
+      keywords: 'finanse pierwszy rok netto brutto format liczb pogotowie kasa csv'
+    },
+    {
+      section: 'FINANCES',
+      anchorId: 'cfg-anchor-finances-year',
+      labelKey: 'CONFIGURATIONS.FINANCES_YEAR_SCOPE_TITLE',
+      keywords: 'rok obrachunkowy zmiana roku finanse'
+    },
+    {
+      section: 'FINANCES',
+      anchorId: 'cfg-anchor-finances-opening',
+      labelKey: 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_TITLE',
+      keywords: 'bilans otwarcia saldo poczatkowe pln eur nbp lokaty kasa nadwyzka sekcje'
+    },
+    {
+      section: 'FINANCES',
+      anchorId: 'cfg-anchor-finances-closure',
+      labelKey: 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_TITLE',
+      keywords: 'zamkniecie roku archiwum sprawozdanie uchwala pakiet audytorski'
+    },
+    {
+      section: 'FINANCES',
+      anchorId: 'cfg-anchor-finances-ksef',
+      labelKey: 'CONFIGURATIONS.FINANCES_KSEF_TITLE',
+      keywords: 'ksef faktury certyfikat token nip synchronizacja mf'
+    },
+    {
+      section: 'FINANCES',
+      anchorId: 'cfg-anchor-finances-reminders',
+      labelKey: 'CONFIGURATIONS.FINANCES_REMINDER_TITLE',
+      keywords: 'przypomnienia zalegle faktury platnosci email'
+    },
+    {
+      section: 'FINANCES',
+      anchorId: 'cfg-anchor-finances-order',
+      labelKey: 'CONFIGURATIONS.FINANCES_SUBTABS_ORDER_TITLE',
+      keywords: 'kolejnosc zakladek finanse'
+    },
+    {
+      section: 'SECTION_PORTAL',
+      anchorId: 'cfg-anchor-section-portal',
+      labelKey: 'CONFIGURATIONS.SECTION_PORTAL_TITLE',
+      keywords: 'moja sekcja portal widocznosc role lokalne'
+    },
+    {
+      section: 'BUDGET_PORTAL',
+      anchorId: 'cfg-anchor-budget-portal',
+      labelKey: 'CONFIGURATIONS.BUDGET_PORTAL_TITLE',
+      keywords: 'moj budzet sub-budzety portal widocznosc role'
+    },
+    {
+      section: 'OPTIONS',
+      anchorId: 'cfg-anchor-options-display',
+      labelKey: 'CONFIGURATIONS.DISPLAY_OPTIONS',
+      keywords: 'jezyk format daty strefa czasowa branding logo nazwa aplikacji'
+    },
+    {
+      section: 'OPTIONS',
+      anchorId: 'cfg-anchor-options-lock',
+      labelKey: 'CONFIGURATIONS.APP_LOCK_SECTION',
+      keywords: 'blokada aplikacji serwisowa maintenance zamknij dostep'
+    },
+    {
+      section: 'OPTIONS',
+      anchorId: 'cfg-anchor-options-order',
+      labelKey: 'CONFIGURATIONS.PAGE_SECTIONS_ORDER',
+      keywords: 'kolejnosc zakladek konfiguracji'
+    },
+    {
+      section: 'LOGS',
+      anchorId: 'cfg-anchor-logs',
+      labelKey: 'CONFIGURATIONS.PAGE_SECTIONS.LOGS',
+      keywords: 'logi audyt bezpieczenstwo retencja dni zdarzenia'
+    }
+  ];
+
+  clearOverviewSearch(): void {
+    this.overviewSearchQuery = '';
+  }
+
+  async navigateFromOverview(
+    section: ConfigurationPageSection,
+    options?: { anchorId?: string; exportSubtab?: 'DOCUMENTS' | 'REQUESTS' | 'BANK' }
+  ): Promise<void> {
+    if (!this.canAccessPageSection(section)) return;
+    if (section === 'EXPORTS' && options?.exportSubtab) {
+      this.exportSubtab = options.exportSubtab;
+    }
+    this.pageSection = section;
+    const sectionLoadPromise = this.onPageSectionChange(section);
+
+    if (options?.anchorId) {
+      const targetId = options.anchorId;
+      if (this.highlightAnchorTimer) {
+        clearTimeout(this.highlightAnchorTimer);
+      }
+
+      const scrollToAnchor = async (durationMs: number): Promise<boolean> => {
+        const el = document.getElementById(targetId);
+        if (!el) return false;
+        if (this.content) {
+          const scrollEl = await this.content.getScrollElement();
+          const elRect = el.getBoundingClientRect();
+          const scrollRect = scrollEl.getBoundingClientRect();
+          const targetY = Math.max(0, elRect.top - scrollRect.top + scrollEl.scrollTop - 16);
+          await this.content.scrollToPoint(0, targetY, durationMs);
+        } else {
+          el.scrollIntoView({ behavior: durationMs > 0 ? 'smooth' : 'auto', block: 'start' });
+        }
+        return true;
+      };
+
+      // Initial scroll once Angular renders the section
+      await new Promise<void>(resolve => setTimeout(resolve, 60));
+      if (this.pageSection !== section) return;
+      await scrollToAnchor(220);
+
+      // Re-align after async content above the anchor settles (e.g. Opening Balances / KSeF in Finances)
+      await sectionLoadPromise.catch(() => {});
+      if (this.pageSection !== section) return;
+      await new Promise<void>(resolve => setTimeout(resolve, 50));
+      if (this.pageSection !== section) return;
+
+      const aligned = await scrollToAnchor(240);
+      if (aligned) {
+        this.highlightedConfigAnchorId = targetId;
+        this.highlightAnchorTimer = setTimeout(() => {
+          if (this.highlightedConfigAnchorId === targetId) {
+            this.highlightedConfigAnchorId = null;
+          }
+        }, 1800);
+      }
+    }
+  }
+
+  private getOverviewSectionMeta(section: ConfigurationPageSection): Omit<ConfigOverviewTile, 'pills'> {
+    switch (section) {
+      case 'GUESTS':
+        return {
+          section,
+          icon: 'person-add-outline',
+          color: 'cyan',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.GUESTS',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_GUESTS',
+          keywords: 'guest gosc dostep goscinny linki zaproszenia wygasanie'
+        };
+      case 'USERS':
+        return {
+          section,
+          icon: 'people-outline',
+          color: 'indigo',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.USERS',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_USERS',
+          keywords: 'users uzytkownicy katalog konta blokada iban'
+        };
+      case 'ROLES':
+        return {
+          section,
+          icon: 'shield-checkmark-outline',
+          color: 'amber',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.ROLES',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_ROLES',
+          keywords: 'roles role administratorzy menedzerowie audytorzy uprawnienia oauth'
+        };
+      case 'FINANCES':
+        return {
+          section,
+          icon: 'wallet-outline',
+          color: 'emerald',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.FINANCES',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_FINANCES',
+          keywords: 'finanse bilans zamkniecie roku sprawozdania ksef kasa przypomnienia'
+        };
+      case 'REQUESTS':
+        return {
+          section,
+          icon: 'document-text-outline',
+          color: 'cyan',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.REQUESTS',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_REQUESTS',
+          keywords: 'wnioski limity dokumenty presety stanowiska zrodlo finansowania'
+        };
+      case 'EXPORTS':
+        return {
+          section,
+          icon: 'download-outline',
+          color: 'slate',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.EXPORTS',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_EXPORTS',
+          keywords: 'eksporty csv pdf stopka nip przelewy bankowe erste txt'
+        };
+      case 'SECTION_PORTAL':
+        return {
+          section,
+          icon: 'business-outline',
+          color: 'indigo',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.SECTION_PORTAL',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_SECTION_PORTAL',
+          keywords: 'moja sekcja portal widocznosc role lokalne'
+        };
+      case 'BUDGET_PORTAL':
+        return {
+          section,
+          icon: 'pie-chart-outline',
+          color: 'pink',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.BUDGET_PORTAL',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_BUDGET_PORTAL',
+          keywords: 'moj budzet sub-budzety portal widocznosc role'
+        };
+      case 'TEMPLATES':
+        return {
+          section,
+          icon: 'mail-outline',
+          color: 'cyan',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.TEMPLATES',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_TEMPLATES',
+          keywords: 'szablony ses email powiadomienia'
+        };
+      case 'RESOURCES':
+        return {
+          section,
+          icon: 'folder-open-outline',
+          color: 'amber',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.RESOURCES',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_RESOURCES',
+          keywords: 'zasoby regulamin uchwala delegacja wzory pliki'
+        };
+      case 'OPTIONS':
+        return {
+          section,
+          icon: 'options-outline',
+          color: 'slate',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.OPTIONS',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_OPTIONS',
+          keywords: 'opcje blokada aplikacji logo branding strefa czasowa kolejnosc'
+        };
+      case 'LOGS':
+      default:
+        return {
+          section: 'LOGS',
+          icon: 'terminal-outline',
+          color: 'indigo',
+          titleKey: 'CONFIGURATIONS.PAGE_SECTIONS.LOGS',
+          descKey: 'CONFIGURATIONS.OVERVIEW.DESC_LOGS',
+          keywords: 'logi audyt bezpieczenstwo retencja dni'
+        };
+    }
+  }
+
+  getOverviewStatusPills(section: ConfigurationPageSection): ConfigOverviewPill[] {
+    const cfg = this.configurations;
+    if (!cfg) return [];
+
+    switch (section) {
+      case 'GUESTS': {
+        const enabled = Boolean(cfg.guestAccessEnabled);
+        const activeCount = (cfg.guestInvitations || []).filter(inv => this.getGuestStatus(inv) === 'ACTIVE').length;
+        return [
+          {
+            text: this.translate.instant(enabled ? 'CONFIGURATIONS.OVERVIEW.PILL_ENABLED' : 'CONFIGURATIONS.OVERVIEW.PILL_DISABLED'),
+            tone: enabled ? 'ok' : 'neutral',
+            dot: true
+          },
+          {
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_ACTIVE_LINKS', { count: activeCount }),
+            tone: 'info'
+          }
+        ];
+      }
+      case 'USERS': {
+        const blockedCount = (cfg.blockedUserIds || []).length;
+        const pills: ConfigOverviewPill[] = [];
+        if (this.usersList.length > 0) {
+          const activeUsers = this.usersList.filter(u => !this.isGuestUser(u) && !this.isUserSuspended(u)).length;
+          pills.push({
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_USERS_COUNT', { count: activeUsers }),
+            tone: 'info'
+          });
+        } else {
+          pills.push({
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_DIRECTORY'),
+            tone: 'neutral'
+          });
+        }
+        if (blockedCount > 0) {
+          pills.push({
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_BLOCKED_COUNT', { count: blockedCount }),
+            tone: 'warn'
+          });
+        }
+        return pills;
+      }
+      case 'ROLES': {
+        const globalCount =
+          (cfg.administratorsIds || []).length +
+          (cfg.managersIds || []).length +
+          (cfg.auditorsIds || []).length;
+        const customCount = (cfg.customRoles || []).length;
+        const autoCount = (cfg.automaticRoleAssignments || []).reduce(
+          (sum, a) => sum + (a?.extendedRolePatterns?.length || 0),
+          0
+        );
+        return [
+          {
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_GLOBAL_ROLES', { count: globalCount }),
+            tone: 'info'
+          },
+          ...(autoCount > 0
+            ? [{
+                text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_AUTO_RULES', { count: autoCount }),
+                tone: 'info' as const
+              }]
+            : []),
+          {
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_CUSTOM_ROLES', { count: customCount }),
+            tone: 'info'
+          }
+        ];
+      }
+      case 'FINANCES': {
+        const activeYr = this.selectedOpeningBalanceYear || this.financesStateService.activeYear || new Date().getFullYear();
+        const isClosed = Boolean(cfg.financesConfig?.closedYears?.[String(activeYr)]?.isClosed);
+        const calcMode = cfg.financesConfig?.budgetExecutionCalculationMode === 'GROSS'
+          ? this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_MODE_GROSS')
+          : this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_MODE_NET');
+        const pills: ConfigOverviewPill[] = [
+          {
+            text: this.translate.instant(
+              isClosed ? 'CONFIGURATIONS.OVERVIEW.PILL_YEAR_CLOSED' : 'CONFIGURATIONS.OVERVIEW.PILL_YEAR_OPEN',
+              { year: activeYr }
+            ),
+            tone: isClosed ? 'warn' : 'ok',
+            dot: true
+          },
+          { text: calcMode, tone: 'info' }
+        ];
+        if (this.canReadKsef()) {
+          if (this.ksefConfigLoaded && cfg.financesConfig?.ksefConfig) {
+            const ksef = cfg.financesConfig.ksefConfig;
+            pills.push({
+              text: ksef.enabled
+                ? this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_KSEF_ON', { env: ksef.environment || 'PROD' })
+                : this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_KSEF_OFF'),
+              tone: ksef.enabled ? 'info' : 'neutral',
+              dot: ksef.enabled
+            });
+          } else if (this.ksefStatusLoading) {
+            pills.push({
+              text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_KSEF_LOADING'),
+              tone: 'neutral'
+            });
+          }
+        }
+        return pills;
+      }
+      case 'REQUESTS': {
+        const posCount = (cfg.requestsConfig?.positionPresets || []).filter(p => p.enabled !== false).length;
+        const fundCount = (cfg.requestsConfig?.sourceOfFundingPresets || []).filter(p => p.enabled !== false).length;
+        return [
+          {
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_POSITIONS_COUNT', { count: posCount }),
+            tone: 'info'
+          },
+          {
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_FUNDING_COUNT', { count: fundCount }),
+            tone: 'info'
+          }
+        ];
+      }
+      case 'EXPORTS': {
+        const delim = cfg.csvExportSettings?.delimiter === ',' ? ',' : ';';
+        const dateFmt = cfg.dateFormat || 'DD.MM.YYYY';
+        return [
+          { text: `CSV: "${delim}"`, tone: 'neutral' },
+          { text: dateFmt, tone: 'neutral' }
+        ];
+      }
+      case 'SECTION_PORTAL': {
+        const enabled = Boolean(cfg.sectionPortalConfig?.enabled);
+        return [
+          {
+            text: this.translate.instant(enabled ? 'CONFIGURATIONS.OVERVIEW.PILL_TAB_VISIBLE' : 'CONFIGURATIONS.OVERVIEW.PILL_TAB_HIDDEN'),
+            tone: enabled ? 'ok' : 'neutral',
+            dot: true
+          }
+        ];
+      }
+      case 'BUDGET_PORTAL': {
+        const enabled = Boolean(cfg.budgetPortalConfig?.enabled);
+        return [
+          {
+            text: this.translate.instant(enabled ? 'CONFIGURATIONS.OVERVIEW.PILL_TAB_VISIBLE' : 'CONFIGURATIONS.OVERVIEW.PILL_TAB_HIDDEN'),
+            tone: enabled ? 'ok' : 'neutral',
+            dot: true
+          }
+        ];
+      }
+      case 'TEMPLATES': {
+        const count = Object.values(EmailTemplateTypes).length;
+        return [
+          {
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_TEMPLATES_COUNT', { count }),
+            tone: 'info'
+          }
+        ];
+      }
+      case 'RESOURCES': {
+        const plRule = typeof cfg.rulesFileURL === 'string' ? cfg.rulesFileURL : cfg.rulesFileURL?.pl;
+        const enRule = typeof cfg.rulesFileURL === 'string' ? cfg.rulesFileURL : cfg.rulesFileURL?.en;
+        const ready = [
+          plRule,
+          enRule,
+          cfg.delegationSettlementSheetURL,
+          cfg.delegationInstructionsURL
+        ].filter(u => Boolean(String(u || '').trim())).length;
+        return [
+          {
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_RESOURCES_READY', { ready, total: 4 }),
+            tone: ready === 4 ? 'ok' : 'warn'
+          }
+        ];
+      }
+      case 'OPTIONS': {
+        const locked = Boolean(cfg.appLocked);
+        return [
+          {
+            text: this.translate.instant(locked ? 'CONFIGURATIONS.OVERVIEW.PILL_APP_LOCKED' : 'CONFIGURATIONS.OVERVIEW.PILL_APP_ACTIVE'),
+            tone: locked ? 'warn' : 'ok',
+            dot: true
+          },
+          {
+            text: cfg.timezone || 'Europe/Warsaw',
+            tone: 'neutral'
+          }
+        ];
+      }
+      case 'LOGS': {
+        const auditDays = cfg.logsConfig?.auditRetentionDays ?? 730;
+        return [
+          {
+            text: this.translate.instant('CONFIGURATIONS.OVERVIEW.PILL_LOGS_RETENTION', { days: auditDays }),
+            tone: 'neutral'
+          }
+        ];
+      }
+      default:
+        return [];
+    }
+  }
+
+  getOverviewGroups(): ConfigOverviewGroup[] {
+    const queryNorm = normalizeSearchText(this.overviewSearchQuery || '');
+    const groupDefs: Array<{
+      id: ConfigOverviewGroup['id'];
+      titleKey: string;
+      sections: ConfigurationPageSection[];
+    }> = [
+      { id: 'ACCESS', titleKey: 'CONFIGURATIONS.OVERVIEW.GROUP_ACCESS', sections: ['USERS', 'ROLES', 'GUESTS'] },
+      { id: 'FINANCES_GROUP', titleKey: 'CONFIGURATIONS.OVERVIEW.GROUP_FINANCES', sections: ['REQUESTS', 'FINANCES', 'EXPORTS'] },
+      { id: 'PORTALS_COMM', titleKey: 'CONFIGURATIONS.OVERVIEW.GROUP_PORTALS', sections: ['TEMPLATES', 'RESOURCES'] },
+      { id: 'MODULES', titleKey: 'CONFIGURATIONS.OVERVIEW.GROUP_MODULES', sections: ['SECTION_PORTAL', 'BUDGET_PORTAL'] },
+      { id: 'SYSTEM', titleKey: 'CONFIGURATIONS.OVERVIEW.GROUP_SYSTEM', sections: ['OPTIONS', 'LOGS'] }
+    ];
+
+    const groups: ConfigOverviewGroup[] = [];
+    for (const def of groupDefs) {
+      const tiles: ConfigOverviewTile[] = [];
+      for (const sec of def.sections) {
+        if (!this.canAccessPageSection(sec)) continue;
+        const meta = this.getOverviewSectionMeta(sec);
+        const pills = this.getOverviewStatusPills(sec);
+
+        if (queryNorm) {
+          const titleText = this.translate.instant(meta.titleKey);
+          const descText = this.translate.instant(meta.descKey);
+          const shortcutsText = this.overviewShortcutsCatalog
+            .filter(s => s.section === sec)
+            .map(s => `${this.translate.instant(s.labelKey)} ${s.keywords}`)
+            .join(' ');
+          const haystack = normalizeSearchText(
+            `${titleText} ${descText} ${meta.keywords} ${shortcutsText} ${pills.map(p => p.text).join(' ')}`
+          );
+          if (!haystack.includes(queryNorm)) continue;
+        }
+
+        tiles.push({ ...meta, pills });
+      }
+      if (tiles.length > 0) {
+        groups.push({ id: def.id, titleKey: def.titleKey, tiles });
+      }
+    }
+    return groups;
+  }
+
+  getOverviewMatchedShortcuts(): Array<{
+    section: ConfigurationPageSection;
+    sectionTitleKey: string;
+    labelKey: string;
+    anchorId?: string;
+    exportSubtab?: 'DOCUMENTS' | 'REQUESTS' | 'BANK';
+  }> {
+    const queryNorm = normalizeSearchText(this.overviewSearchQuery || '');
+    if (!queryNorm) return [];
+
+    const results: Array<{
+      section: ConfigurationPageSection;
+      sectionTitleKey: string;
+      labelKey: string;
+      anchorId?: string;
+      exportSubtab?: 'DOCUMENTS' | 'REQUESTS' | 'BANK';
+    }> = [];
+
+    for (const item of this.overviewShortcutsCatalog) {
+      if (!this.canAccessPageSection(item.section)) continue;
+      const secMeta = this.getOverviewSectionMeta(item.section);
+      const labelText = this.translate.instant(item.labelKey);
+      const secTitleText = this.translate.instant(secMeta.titleKey);
+      const haystack = normalizeSearchText(`${labelText} ${secTitleText} ${item.keywords}`);
+      if (haystack.includes(queryNorm)) {
+        results.push({
+          section: item.section,
+          sectionTitleKey: secMeta.titleKey,
+          labelKey: item.labelKey,
+          anchorId: item.anchorId,
+          exportSubtab: item.exportSubtab
+        });
+      }
+      if (results.length >= 8) break;
+    }
+    return results;
   }
 }

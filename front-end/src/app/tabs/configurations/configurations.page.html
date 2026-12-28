@@ -1,6 +1,16 @@
 <ion-header class="ion-no-border">
   <ion-toolbar class="configSubnavToolbar">
     <ion-segment [scrollable]="true" [(ngModel)]="pageSection" (ionChange)="onPageSectionChange($event.detail.value)">
+      <ion-segment-button
+        *ngIf="showOverviewTab"
+        value="OVERVIEW"
+        class="overviewIconSegmentBtn"
+        [attr.title]="'CONFIGURATIONS.OVERVIEW.TAB_TITLE' | translate"
+        [attr.aria-label]="'CONFIGURATIONS.OVERVIEW.TAB_TITLE' | translate"
+      >
+        <ion-icon name="home-outline"></ion-icon>
+      </ion-segment-button>
+
       <ng-container *ngFor="let section of pageSections">
         <ion-segment-button *ngIf="canAccessPageSection(section)" [value]="section">
           <ion-label>{{ 'CONFIGURATIONS.PAGE_SECTIONS.' + section | translate }}</ion-label>
@@ -11,11 +21,134 @@
 </ion-header>
 
 <ion-content class="configContent">
-  <div class="maxWidthContainer" [class.maxWidthContainerWide]="pageSection === 'LOGS'" *ngIf="configurations">
+  <div
+    class="maxWidthContainer"
+    [class.maxWidthContainerWide]="pageSection === 'LOGS' || pageSection === 'OVERVIEW'"
+    *ngIf="configurations"
+  >
+    <!-- SUBTAB: OVERVIEW HUB (MAIN MENU) -->
+    <div *ngIf="pageSection === 'OVERVIEW'" class="configOverviewWrap">
+      <div class="overviewHero">
+        <div class="overviewHeroText">
+          <h1>{{ 'CONFIGURATIONS.OVERVIEW.HERO_TITLE' | translate }}</h1>
+          <p>{{ 'CONFIGURATIONS.OVERVIEW.HERO_SUBTITLE' | translate }}</p>
+        </div>
+        <div class="overviewSearchBox">
+          <ion-icon class="searchIcon" name="search-outline"></ion-icon>
+          <input
+            type="text"
+            class="overviewSearchInput"
+            [(ngModel)]="overviewSearchQuery"
+            [placeholder]="'CONFIGURATIONS.OVERVIEW.SEARCH_PLACEHOLDER' | translate"
+          />
+          <button
+            type="button"
+            class="overviewClearBtn"
+            *ngIf="overviewSearchQuery"
+            (click)="clearOverviewSearch()"
+            [attr.aria-label]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional Alert Banner when Application is Locked -->
+      <div class="overviewLockBanner" *ngIf="configurations.appLocked && canAccessPageSection('OPTIONS')">
+        <div class="overviewLockBannerBody">
+          <ion-icon name="lock-closed-outline"></ion-icon>
+          <div>
+            <strong>{{ 'CONFIGURATIONS.OVERVIEW.APP_LOCKED_BANNER_TITLE' | translate }}</strong>
+            <span>{{ 'CONFIGURATIONS.OVERVIEW.APP_LOCKED_BANNER_DESC' | translate }}</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="overviewLockActionBtn"
+          (click)="navigateFromOverview('OPTIONS', { anchorId: 'cfg-anchor-options-lock' })"
+        >
+          {{ 'CONFIGURATIONS.OVERVIEW.GO_TO_LOCK' | translate }}
+          <ion-icon name="arrow-forward-outline"></ion-icon>
+        </button>
+      </div>
+
+      <!-- Matched Subsection Shortcuts when Searching -->
+      <ng-container *ngIf="getOverviewMatchedShortcuts() as matchedShortcuts">
+        <div class="overviewShortcutsCard" *ngIf="matchedShortcuts.length > 0">
+          <div class="overviewShortcutsTitle">{{ 'CONFIGURATIONS.OVERVIEW.SHORTCUTS_TITLE' | translate }}</div>
+          <div class="overviewShortcutsRow">
+            <button
+              type="button"
+              class="overviewShortcutChip"
+              *ngFor="let sc of matchedShortcuts"
+              (click)="navigateFromOverview(sc.section, { anchorId: sc.anchorId, exportSubtab: sc.exportSubtab })"
+            >
+              <span>{{ sc.sectionTitleKey | translate }}</span>
+              <ion-icon name="arrow-forward-outline"></ion-icon>
+              <strong>{{ sc.labelKey | translate }}</strong>
+            </button>
+          </div>
+        </div>
+      </ng-container>
+
+      <!-- Grouped Configuration Tiles -->
+      <ng-container *ngIf="getOverviewGroups() as groups">
+        <div class="overviewGroupSection" *ngFor="let group of groups">
+          <div class="overviewGroupHeader">
+            <h2>{{ group.titleKey | translate }}</h2>
+            <span class="overviewGroupLine"></span>
+          </div>
+
+          <div class="overviewTilesGrid">
+            <button
+              type="button"
+              class="overviewTileCard"
+              *ngFor="let tile of group.tiles"
+              (click)="navigateFromOverview(tile.section)"
+            >
+              <div class="overviewTileTop">
+                <div class="overviewTileIconBox" [ngClass]="'tone-' + tile.color">
+                  <ion-icon [name]="tile.icon"></ion-icon>
+                </div>
+                <ion-icon class="overviewTileChevron" name="chevron-forward-outline"></ion-icon>
+              </div>
+
+              <div class="overviewTileBody">
+                <h3>{{ tile.titleKey | translate }}</h3>
+                <p>{{ tile.descKey | translate }}</p>
+              </div>
+
+              <div class="overviewPillsRow" *ngIf="tile.pills.length > 0">
+                <span
+                  class="overviewPill"
+                  *ngFor="let pill of tile.pills"
+                  [ngClass]="'pill-' + pill.tone"
+                >
+                  {{ pill.text }}
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <div class="overviewEmptySearch" *ngIf="overviewSearchQuery.trim() && groups.length === 0">
+          <ion-icon name="search-outline"></ion-icon>
+          <p>{{ 'CONFIGURATIONS.OVERVIEW.NO_RESULTS' | translate }}</p>
+          <button type="button" class="overviewResetSearchBtn" (click)="clearOverviewSearch()">
+            {{ 'CONFIGURATIONS.OVERVIEW.CLEAR_SEARCH' | translate }}
+          </button>
+        </div>
+      </ng-container>
+    </div>
+
     <!-- SUBTAB: GUEST ACCESS -->
     <div *ngIf="pageSection === 'GUESTS'">
       <!-- Global Guest Policy -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-guests-policy"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-guests-policy'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.GUEST_ACCESS_TITLE' | translate }}</h2>
@@ -122,7 +255,11 @@
       </ion-list>
 
       <!-- Active Invitations & Links List -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-guests-invitations"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-guests-invitations'"
+      >
         <ion-list-header class="ion-padding-top">
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.GUEST_INVITATIONS' | translate }}</h2>
@@ -282,7 +419,11 @@
 
     <!-- SUBTAB: USERS (DIRECTORY & MODERATION) -->
     <div *ngIf="pageSection === 'USERS'">
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-users-directory"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-users-directory'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.USERS_DIRECTORY_TITLE' | translate }}</h2>
@@ -487,7 +628,11 @@
       </ng-container>
 
       <!-- Automatic Role Assignments (OAuth patterns) -->
-      <ion-list-header class="ion-padding-top">
+      <ion-list-header
+        class="ion-padding-top"
+        id="cfg-anchor-roles-auto"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-roles-auto'"
+      >
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.AUTOMATIC_ROLE_ASSIGNMENTS' | translate }}</h2>
           <p>{{ 'CONFIGURATIONS.AUTOMATIC_ROLE_ASSIGNMENTS_I' | translate }}</p>
@@ -522,7 +667,11 @@
       </ion-item>
 
       <!-- Administrators List -->
-      <ion-list-header class="ion-padding-top">
+      <ion-list-header
+        class="ion-padding-top"
+        id="cfg-anchor-roles-admins"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-roles-admins'"
+      >
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.ADMINISTRATORS' | translate }}</h2>
           <p>{{ 'CONFIGURATIONS.ADMINISTRATORS_I' | translate }}</p>
@@ -699,7 +848,11 @@
       </div>
 
       <!-- Custom Roles -->
-      <ion-list-header class="ion-padding-top">
+      <ion-list-header
+        class="ion-padding-top"
+        id="cfg-anchor-roles-custom"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-roles-custom'"
+      >
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.CUSTOM_ROLES' | translate }}</h2>
           <p>{{ 'CONFIGURATIONS.CUSTOM_ROLES_I' | translate }}</p>
@@ -748,7 +901,12 @@
     </ion-list>
 
     <!-- SUBTAB: RESOURCES -->
-    <ion-list class="aList" *ngIf="pageSection === 'RESOURCES'">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-resources-rules"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-resources-rules'"
+      *ngIf="pageSection === 'RESOURCES'"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.RESOURCES_TITLE' | translate }}</h2>
@@ -1022,7 +1180,12 @@
     </ion-list>
 
     <!-- SUBTAB: SES TEMPLATES -->
-    <ion-list class="aList" *ngIf="pageSection === 'TEMPLATES'">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-templates-ses"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-templates-ses'"
+      *ngIf="pageSection === 'TEMPLATES'"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES' | translate }}</h2>
@@ -1223,7 +1386,11 @@
         </ion-list>
 
         <!-- Required Document Entity Settings -->
-        <ion-list class="aList">
+        <ion-list
+          class="aList"
+          id="cfg-anchor-exports-entity"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-exports-entity'"
+        >
           <ion-list-header>
             <ion-label>
               <h2>{{ 'CONFIGURATIONS.EXPORTS_DOC_ENTITY_TITLE' | translate }}</h2>
@@ -1422,7 +1589,11 @@
       <!-- SUBTAB 2: REQUESTS EXPORTS (CSV / EXCEL) -->
       <div *ngIf="exportSubtab === 'REQUESTS'">
         <!-- Format and Locale Options -->
-        <ion-list class="aList">
+        <ion-list
+          class="aList"
+          id="cfg-anchor-exports-csv"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-exports-csv'"
+        >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.EXPORTS_FORMAT_TITLE' | translate }}</h2>
@@ -1641,7 +1812,12 @@
       <!-- SUBTAB 2: BANK TRANSFERS EXPORT (.TXT / ERSTE BANK) -->
       <div *ngIf="exportSubtab === 'BANK'">
         <!-- Bank Transfer Export Settings (.txt / Erste Bank Polska) -->
-        <ion-list class="aList" *ngIf="configurations.bankExportSettings">
+        <ion-list
+          class="aList"
+          id="cfg-anchor-exports-bank"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-exports-bank'"
+          *ngIf="configurations.bankExportSettings"
+        >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.BANK_EXPORT_TITLE' | translate }}</h2>
@@ -1944,7 +2120,11 @@
     </div>
 
     <!-- SUBTAB: LOGS -->
-    <div *ngIf="pageSection === 'LOGS'">
+    <div
+      *ngIf="pageSection === 'LOGS'"
+      id="cfg-anchor-logs"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-logs'"
+    >
       <app-logs-panel
         [logsConfig]="configurations.logsConfig"
         [canEditRetention]="canEditLogsRetention()"
@@ -1953,7 +2133,12 @@
     </div>
 
     <!-- SUBTAB: OPTIONS -->
-    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS'">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-options-display"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-options-display'"
+      *ngIf="pageSection === 'OPTIONS'"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.DISPLAY_OPTIONS' | translate }}</h2>
@@ -2210,7 +2395,12 @@
     </ion-list>
 
     <!-- SUBTAB: OPTIONS - APPLICATION LOCKING -->
-    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS'">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-options-lock"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-options-lock'"
+      *ngIf="pageSection === 'OPTIONS'"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.APP_LOCK_SECTION' | translate }}</h2>
@@ -2299,7 +2489,12 @@
     </ion-list>
 
     <!-- SUBTAB: OPTIONS - PAGE SECTIONS ORDER (Users with full configurations rights) -->
-    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS' && canReorderPageSections()">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-options-order"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-options-order'"
+      *ngIf="pageSection === 'OPTIONS' && canReorderPageSections()"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.PAGE_SECTIONS_ORDER' | translate }}</h2>
@@ -2326,7 +2521,12 @@
 
     <!-- SUBTAB: REQUESTS MODULE SETTINGS -->
     <div *ngIf="pageSection === 'REQUESTS'">
-      <ion-list class="aList" *ngIf="configurations.requestsConfig">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-requests-general"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-requests-general'"
+        *ngIf="configurations.requestsConfig"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.REQUESTS_MODULE_SETTINGS_TITLE' | translate }}</h2>
@@ -2400,7 +2600,12 @@
       </ion-list>
 
       <!-- Predefined Positions -->
-      <ion-list class="aList" *ngIf="configurations.requestsConfig">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-requests-positions"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-requests-positions'"
+        *ngIf="configurations.requestsConfig"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.POSITION_PRESETS_TITLE' | translate }}</h2>
@@ -2487,7 +2692,12 @@
       </ion-list>
 
       <!-- Predefined Sources of Funding -->
-      <ion-list class="aList" *ngIf="configurations.requestsConfig">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-requests-funding"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-requests-funding'"
+        *ngIf="configurations.requestsConfig"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FUNDING_PRESETS_TITLE' | translate }}</h2>
@@ -2577,7 +2787,11 @@
     <!-- SUBTAB: FINANCES -->
     <div *ngIf="pageSection === 'FINANCES'">
       <!-- General Calculation Settings -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-general"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-general'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_GENERAL_TITLE' | translate }}</h2>
@@ -2804,28 +3018,53 @@
         </ion-item>
       </ion-list>
 
-      <!-- Budget Opening Balances Lock Management -->
-      <ion-list class="aList">
+      <!-- Shared Fiscal Year Scope Selector (applies to Opening Balances & Year Closure) -->
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-year"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-year'"
+      >
         <ion-list-header>
           <ion-label>
-            <h2>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_TITLE' | translate }}</h2>
-            <p>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_I' | translate }}</p>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_YEAR_SCOPE_TITLE' | translate }} ({{ selectedOpeningBalanceYear }})</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_YEAR_SCOPE_I' | translate }}</p>
           </ion-label>
         </ion-list-header>
 
-        <!-- Year selection -->
-        <ion-item>
-          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate }}</ion-label>
-          <ion-select
-            interface="popover"
-            [(ngModel)]="selectedOpeningBalanceYear"
-            (ionChange)="loadOpeningBalanceForYear(selectedOpeningBalanceYear)"
-          >
-            <ion-select-option *ngFor="let yr of availableFinancesYears" [value]="yr">
-              {{ yr }}
-            </ion-select-option>
-          </ion-select>
+        <ion-item class="yearScopeSelectItem">
+          <ion-icon slot="start" name="calendar-outline" color="primary"></ion-icon>
+          <div class="yearScopeControlWrap">
+            <span class="yearScopeLabel">{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate }}</span>
+            <ion-select
+              class="yearScopeSelect"
+              interface="popover"
+              [attr.aria-label]="'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate"
+              [(ngModel)]="selectedOpeningBalanceYear"
+              (ionChange)="loadOpeningBalanceForYear(selectedOpeningBalanceYear)"
+              [disabled]="isSavingOpeningBalances || isUpdatingOpeningBalanceLock || isLoadingClosingDefaults"
+            >
+              <ion-select-option *ngFor="let yr of availableFinancesYears" [value]="yr">
+                {{ yr }}
+              </ion-select-option>
+            </ion-select>
+          </div>
+          <ion-spinner *ngIf="isOpeningBalanceLoading" slot="end" name="crescent" color="primary"></ion-spinner>
         </ion-item>
+        <ion-progress-bar *ngIf="isOpeningBalanceLoading" type="indeterminate" color="primary"></ion-progress-bar>
+      </ion-list>
+
+      <!-- Budget Opening Balances Lock Management -->
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-opening"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-opening'"
+      >
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_TITLE' | translate }} ({{ selectedOpeningBalanceYear }})</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
 
         <!-- Status Item -->
         <ion-item class="statusSummaryItem">
@@ -2879,7 +3118,7 @@
 
         <!-- Full Opening Balances Editor (FINANCES.MANAGE required, unlocked & open year) -->
         <ion-item class="actionRowItem" *ngIf="canManageOpeningBalances() && !isOpeningBalanceLockedForYear(selectedOpeningBalanceYear) && !isYearClosedInConfig(selectedOpeningBalanceYear)">
-          <div class="openingBalancesEditorCard">
+          <div class="openingBalancesEditorCard" [class.obLoading]="isOpeningBalanceLoading">
             <div class="obEditorHeader">
               <div>
                 <h3>{{ 'CONFIGURATIONS.FINANCES_OB_EDITOR_TITLE' | translate:{ year: selectedOpeningBalanceYear } }}</h3>
@@ -2906,12 +3145,13 @@
                     *ngIf="isDraftFieldDiffFromPrevClosing('bankPln')"
                     type="button"
                     class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
                     (click)="resetOpeningBalanceField('bankPln')"
                   >
                     {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
                   </button>
                 </div>
-                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.bankPln" />
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.bankPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
                 <span class="obComputedHint" *ngIf="prevClosingDefaults">
                   {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.bankPlnStartingBalance) } }}
                 </span>
@@ -2919,20 +3159,21 @@
 
               <div class="obEditorField">
                 <div class="obFieldLabelRow">
-                  <label>{{ 'FINANCES.BUDGET.BANK_EUR_LABEL' | translate }} & NBP</label>
+                  <label>{{ 'FINANCES.BUDGET.BANK_EUR_LABEL' | translate }}</label>
                   <button
                     *ngIf="isDraftFieldDiffFromPrevClosing('bankEur')"
                     type="button"
                     class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
                     (click)="resetOpeningBalanceField('bankEur')"
                   >
                     {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
                   </button>
                 </div>
                 <div class="obEurPairRow">
-                  <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.bankEur" placeholder="EUR" />
-                  <input type="number" step="0.0001" class="obNumInput" [(ngModel)]="openingBalancesDraft.eurExchangeRate" placeholder="NBP" />
-                  <ion-button fill="clear" size="small" (click)="refreshDraftNbpRate(selectedOpeningBalanceYear)" [disabled]="isLoadingClosingDefaults">
+                  <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.bankEur" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" placeholder="EUR" />
+                  <input type="number" step="0.0001" class="obNumInput" [(ngModel)]="openingBalancesDraft.eurExchangeRate" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" placeholder="NBP" />
+                  <ion-button fill="clear" size="small" (click)="refreshDraftNbpRate(selectedOpeningBalanceYear)" [disabled]="isLoadingClosingDefaults || isOpeningBalanceLoading || isSavingOpeningBalances">
                     <ion-icon slot="icon-only" name="refresh-outline"></ion-icon>
                   </ion-button>
                 </div>
@@ -2949,12 +3190,13 @@
                     *ngIf="isDraftFieldDiffFromPrevClosing('deposits')"
                     type="button"
                     class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
                     (click)="resetOpeningBalanceField('deposits')"
                   >
                     {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
                   </button>
                 </div>
-                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.termDepositsPln" />
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.termDepositsPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
                 <span class="obComputedHint" *ngIf="prevClosingDefaults">
                   {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.termDepositsStartingBalance) } }}
                 </span>
@@ -2967,12 +3209,13 @@
                     *ngIf="isDraftFieldDiffFromPrevClosing('sections')"
                     type="button"
                     class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
                     (click)="resetOpeningBalanceField('sections')"
                   >
                     {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
                   </button>
                 </div>
-                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.sectionReservesPln" />
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.sectionReservesPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
                 <span class="obComputedHint" *ngIf="prevClosingDefaults">
                   {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.sectionReservesStartingBalance) } }}
                 </span>
@@ -2985,12 +3228,13 @@
                     *ngIf="isDraftFieldDiffFromPrevClosing('cashDesk')"
                     type="button"
                     class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
                     (click)="resetOpeningBalanceField('cashDesk')"
                   >
                     {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
                   </button>
                 </div>
-                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.cashDeskPln" />
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.cashDeskPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
                 <span class="obComputedHint" *ngIf="prevClosingDefaults">
                   {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.cashDeskStartingBalance) } }}
                 </span>
@@ -3003,12 +3247,13 @@
                     *ngIf="prevClosingDefaults && isDraftFieldDiffFromPrevClosing('surplus')"
                     type="button"
                     class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
                     (click)="resetOpeningBalanceField('surplus')"
                   >
                     {{ 'CONFIGURATIONS.FINANCES_OB_RECALC_FORMULA' | translate }}
                   </button>
                 </div>
-                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.unspentSurplusPln" />
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.unspentSurplusPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
                 <span class="obComputedHint">
                   {{ 'CONFIGURATIONS.FINANCES_OB_SURPLUS_FORMULA_HINT' | translate:{ val: formatMoney(draftSurplusFormulaPln) } }}
                 </span>
@@ -3104,7 +3349,11 @@
       </ion-list>
 
       <!-- Year Closure & Financial Reporting Attachments -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-closure"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-closure'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_TITLE' | translate }} ({{ selectedOpeningBalanceYear }})</h2>
@@ -3129,7 +3378,7 @@
           <ion-toggle
             #yearClosedToggle
             slot="end"
-            [disabled]="!canModifyFinances() || !!uploadingClosedYearSlot"
+            [disabled]="!canModifyFinances() || !!uploadingClosedYearSlot || isOpeningBalanceLoading"
             [checked]="isYearClosedInConfig(selectedOpeningBalanceYear)"
             (ionChange)="onYearClosedToggleChange(selectedOpeningBalanceYear, $event, yearClosedToggle)"
           ></ion-toggle>
@@ -3243,7 +3492,7 @@
           </div>
         </ion-item>
 
-        <!-- Frozen S3 Audit Archive (Cashflow XLSX + Documents ZIP) -->
+        <!-- Frozen Audit Archive (Cashflow XLSX + Documents ZIP) -->
         <ion-item class="actionRowItem">
           <div class="actionRowLayout">
             <div class="actionRowBody">
@@ -3297,7 +3546,12 @@
 
 
       <!-- KSeF 2.0 Integration & Certificate -->
-      <ion-list class="aList" *ngIf="canReadKsef() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-ksef"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-ksef'"
+        *ngIf="canReadKsef() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
@@ -3322,7 +3576,12 @@
         </ion-item>
       </ion-list>
 
-      <ion-list class="aList" *ngIf="ksefConfigLoaded && configurations.financesConfig?.ksefConfig as ksef">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-ksef"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-ksef'"
+        *ngIf="ksefConfigLoaded && configurations.financesConfig?.ksefConfig as ksef"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
@@ -3630,7 +3889,11 @@
       </ion-list>
 
       <!-- Overdue Payment Reminder Template -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-reminders"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-reminders'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_REMINDER_TITLE' | translate }}</h2>
@@ -3820,7 +4083,11 @@
       </ion-list>
 
       <!-- Finances Subtabs Reordering -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-order"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-order'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_SUBTABS_ORDER_TITLE' | translate }}</h2>
@@ -3872,7 +4139,11 @@
           </ion-item>
         </ng-container>
 
-        <ion-list-header [class.ion-padding-top]="assignedContextsService.canUserPreviewAll">
+        <ion-list-header
+          id="cfg-anchor-section-portal"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-section-portal'"
+          [class.ion-padding-top]="assignedContextsService.canUserPreviewAll"
+        >
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.SECTION_PORTAL_TITLE' | translate }}</h2>
             <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_I' | translate }}</p>
@@ -3938,7 +4209,11 @@
           </ion-item>
         </ng-container>
 
-        <ion-list-header [class.ion-padding-top]="assignedContextsService.canUserPreviewAll">
+        <ion-list-header
+          id="cfg-anchor-budget-portal"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-budget-portal'"
+          [class.ion-padding-top]="assignedContextsService.canUserPreviewAll"
+        >
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.BUDGET_PORTAL_TITLE' | translate }}</h2>
             <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_I' | translate }}</p>
