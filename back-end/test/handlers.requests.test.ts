@@ -1500,6 +1500,24 @@ test('DELEGATION_SETTLEMENT correction updates effective amount while preserving
       assert.equal(spoofPatch.body.totalGrossAmount, 318.4);
     }
 
+    // Manager cannot enable delegationCorrected without a correction note
+    const emptyNoteRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: `/requests/${requestId}`,
+        pathParameters: { id: requestId },
+        user: manager,
+        body: {
+          status: 'APPROVED',
+          delegationCorrected: true,
+          delegationCorrectedAmount: 298.4,
+          delegationCorrectionNote: '   '
+        }
+      })
+    );
+    assert.equal(emptyNoteRes.statusCode, 400);
+
     // Manager approves with correction + new amount
     const approveRes = await invokeHttpHandler(
       requestsHandler,
