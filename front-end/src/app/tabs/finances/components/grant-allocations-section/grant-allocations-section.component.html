@@ -1,4 +1,4 @@
-<div class="formSection grantAllocSection">
+<div class="formSection grantAllocSection" *ngIf="(allocations && allocations.length > 0) || (canEdit && openGrants.length > 0)">
   <div class="sectionHeaderRow">
     <div class="sectionTitleWithTag">
       <h4 class="sectionHeading">{{ 'FINANCES.GRANTS.ALLOC_SECTION_TITLE' | translate }}</h4>

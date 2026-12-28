@@ -1,5 +1,16 @@
+:host {
+  display: contents;
+}
+
 .grantAllocSection {
-  margin-top: 12px;
+  background: var(--ion-card-background, #ffffff);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
 }
 
 .sectionHeaderRow {
@@ -8,7 +19,6 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 10px;
 }
 
 .sectionTitleWithTag {
@@ -20,6 +30,9 @@
 
 .sectionHeading {
   margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--ion-color-step-850, #1e293b);
 }
 
 .crossShareBadge {
@@ -127,12 +140,9 @@
 }
 
 .emptyGrantsHint {
-  font-size: 0.82rem;
+  margin: 0;
+  font-size: 0.85rem;
   color: var(--ion-color-medium);
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--ion-color-step-50, #f8fafc);
-  border: 1px dashed var(--ion-color-step-200, #cbd5e1);
 }
 
 .grantAllocList {
@@ -309,8 +319,16 @@
 :host-context(body.dark),
 :host-context(.dark),
 body.dark {
+  .grantAllocSection {
+    background: #1e1e1e;
+    border-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .sectionHeading {
+    color: #f1f5f9;
+  }
+
   .twinNbpBox,
-  .emptyGrantsHint,
   .grantAllocCard.locked {
     background: rgba(255, 255, 255, 0.04);
     border-color: rgba(255, 255, 255, 0.12);

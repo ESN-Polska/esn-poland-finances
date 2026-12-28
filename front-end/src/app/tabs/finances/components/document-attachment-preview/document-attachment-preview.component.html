@@ -515,12 +515,12 @@
       <div class="fallbackFileCard">
         <ion-icon name="document-attach-outline" class="fallbackIcon"></ion-icon>
         <h4>{{ invoiceLabel || ('FINANCES.DOCUMENTS.PREVIEW_EMPTY_TITLE' | translate) }}</h4>
-        <p>{{ 'FINANCES.DOCUMENTS.PREVIEW_EMPTY_DESC' | translate }}</p>
+        <p>{{ emptyDesc || ('FINANCES.DOCUMENTS.PREVIEW_EMPTY_DESC' | translate) }}</p>
         <div class="fallbackActionsRow" *ngIf="canEdit">
           <label class="primaryFallbackBtn">
             <input type="file" accept=".pdf,image/*" hidden (change)="onFilePicked($event)" />
             <ion-icon name="cloud-upload-outline"></ion-icon>
-            <span>{{ 'FINANCES.DOCUMENTS.UPLOAD_FILE_BTN' | translate }}</span>
+            <span>{{ uploadButtonLabel || ('FINANCES.DOCUMENTS.UPLOAD_FILE_BTN' | translate) }}</span>
           </label>
         </div>
       </div>

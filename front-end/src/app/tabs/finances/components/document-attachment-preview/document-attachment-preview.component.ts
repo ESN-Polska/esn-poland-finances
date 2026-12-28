@@ -57,6 +57,8 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
   @Input() contextType?: AttachmentContextType;
   @Input() contextId?: string;
   @Input() invoiceLabel: string = '';
+  @Input() emptyDesc: string = '';
+  @Input() uploadButtonLabel: string = '';
   @Input() canEdit: boolean = false;
   @Input() activeTargetLabel: string = '';
   @Input() activeTargetKind: OcrTargetFieldKind | null = null;
