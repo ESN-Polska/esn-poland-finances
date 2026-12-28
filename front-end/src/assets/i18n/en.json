@@ -670,15 +670,15 @@
       "BADGE": "Corrected",
       "BADGE_DATE": "Corrected {{date}}",
       "BANNER_TITLE": "Correction",
-      "AMOUNT_UPDATED_ONLY": "The total delegation amount was updated.",
       "TOGGLE_LABEL": "Delegation corrected",
       "TOGGLE_HINT": "Optionally enter a new total amount or a short correction note shown on the request.",
       "NEW_AMOUNT_LABEL": "New total amount (PLN)",
       "NEW_AMOUNT_PH": "Leave empty if amount is unchanged",
-      "NOTE_LABEL": "Correction note (visible on request)",
+      "NOTE_LABEL": "Correction description (visible on request)",
       "NOTE_PH": "e.g. Fixed a typo in the name or updated the per diem rate.",
-      "MODAL_INFO_HINT": "Original request attachments remain unchanged. The new amount updates the request total and PAID KPI.",
-      "INVALID_AMOUNT": "Enter a valid non-negative amount."
+      "MODAL_INFO_HINT": "The new amount updates the request total.",
+      "INVALID_AMOUNT": "Enter a valid non-negative amount.",
+      "NOTE_REQUIRED": "Enter a correction note."
     },
     "TYPES": {
       "INVOICE_REIMBURSEMENT": "Reimbursement request",
