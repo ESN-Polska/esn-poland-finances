@@ -68,8 +68,8 @@
       </div>
     </div>
 
-    <!-- Auditor Banner -->
-    <div class="auditor-banner" *ngIf="isAuditorOnly">
+    <!-- Auditor Banner (only on other users' requests where auditor is read-only) -->
+    <div class="auditor-banner" *ngIf="isAuditorOnly && !isOwner">
       <ion-icon name="shield-outline"></ion-icon>
       <div class="auditor-text">
         <strong>{{ 'REQUESTS.MANAGE_PANEL.AUDITOR_BADGE' | translate }}: </strong>

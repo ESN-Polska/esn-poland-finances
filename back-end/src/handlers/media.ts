@@ -84,16 +84,19 @@ class MediaRC extends ResourceController {
     }
 
     const configurations = await loadConfigurationsAndApplyPermissions(ddb, DDB_TABLES.configurations, this.user);
-    if (this.user.isAuditorOnly) {
+    const isPrivateDocument = method === 'POST' && this.body?.type === 'document';
+    // Auditors may still submit/settle their own financial requests and upload/remove their own
+    // unreferenced private attachments (scoped strictly to u_<ownerTag> and verified on DELETE),
+    // while public media and non-owner mutations remain blocked.
+    if (this.user.isAuditorOnly && !isPrivateDocument && method !== 'DELETE') {
       this.returnStatusCode = 403;
-      throw new HandledError('Forbidden: auditor accounts cannot modify media');
+      throw new HandledError('Forbidden: auditor accounts cannot modify public media');
     }
 
     if (method === 'DELETE') {
       return;
     }
 
-    const isPrivateDocument = this.body?.type === 'document';
     if (
       !isPrivateDocument &&
       !this.user.isAdministrator &&

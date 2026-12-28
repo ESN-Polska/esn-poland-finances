@@ -9,6 +9,7 @@ import {
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handler as requestsHandler } from '../src/handlers/requests';
+import { handler as mediaHandler } from '../src/handlers/media';
 import { AppPermission } from '../src/models/configurations.model';
 import { FinancialRequest } from '../src/models/financial-request.model';
 import { getUserUploadOwnerTag, requestContainsS3Key } from '../src/services/attachmentCleanup';
@@ -1676,6 +1677,115 @@ test('Request correction works for all request types, preserves originals, suppo
     assert.equal(legacy.totalGrossAmount, 80);
     assert.equal(legacy.getOriginalGrossAmount(), 100);
     assert.equal(legacy.hasAmountCorrection(), true);
+  } finally {
+    env.restore();
+  }
+});
+
+test('Auditor account (isAuditorOnly) can upload private attachments and attach/submit them on own requests while remaining blocked on foreign requests', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    env.seedTable(TEST_TABLES.users, [
+      { userId: 'auditor-1', email: 'auditor@esn.pl', section: 'ESN PK', country: 'Poland' },
+      { userId: 'other-user', email: 'other@esn.pl', section: 'ESN SGH', country: 'Poland' }
+    ]);
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: '99/2026',
+        year: 2026,
+        sequenceNumber: 99,
+        userId: 'other-user',
+        userEmail: 'other@esn.pl',
+        requestType: 'INVOICE_REIMBURSEMENT',
+        status: 'CHANGES_REQUESTED',
+        currency: 'PLN',
+        documents: []
+      }
+    ]);
+
+    const auditorActor = { userId: 'auditor-1', email: 'auditor@esn.pl' };
+
+    // 1. Auditor requests private document upload URL
+    const uploadRes = await invokeHttpHandler(
+      mediaHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/media',
+        user: auditorActor,
+        body: { type: 'document', filename: 'faktura_audytor.pdf', extension: 'pdf' }
+      })
+    );
+    assert.equal(uploadRes.statusCode, 200);
+    const attKey = uploadRes.body.key;
+    assert.ok(attKey.startsWith(`documents/dev/u_${getUserUploadOwnerTag('auditor-1')}/`));
+
+    // 2. Auditor creates own draft with the attachment and submits it
+    const createRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: auditorActor,
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          documents: [
+            {
+              invoiceNumber: 'FV/AUD/1',
+              currency: 'PLN',
+              grossAmount: 85,
+              vatAmount: 0,
+              attachment: { fileId: uploadRes.body.id, fileName: 'faktura_audytor.pdf', s3Key: attKey }
+            }
+          ]
+        }
+      })
+    );
+    assert.ok(createRes.statusCode === 200 || createRes.statusCode === 201, JSON.stringify(createRes.body));
+    assert.equal(createRes.body.documents[0].attachment.s3Key, attKey);
+
+    const submitRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: `/requests/${encodeURIComponent(createRes.body.requestId)}`,
+        pathParameters: { id: createRes.body.requestId },
+        user: auditorActor,
+        body: {
+          status: 'SUBMITTED',
+          documents: createRes.body.documents
+        }
+      })
+    );
+    assert.equal(submitRes.statusCode, 200, JSON.stringify(submitRes.body));
+    assert.equal(submitRes.body.status, 'SUBMITTED');
+    assert.equal(submitRes.body.documents[0].attachment.s3Key, attKey);
+
+    // 3. Auditor still cannot read/attach to or modify another user's request
+    const foreignPatch = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/99%2F2026',
+        pathParameters: { id: '99/2026' },
+        user: auditorActor,
+        body: {
+          status: 'SUBMITTED',
+          documents: [
+            {
+              invoiceNumber: 'FV/FORGED',
+              currency: 'PLN',
+              grossAmount: 10,
+              vatAmount: 0,
+              attachment: { fileId: uploadRes.body.id, fileName: 'faktura_audytor.pdf', s3Key: attKey }
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(foreignPatch.statusCode, 403);
   } finally {
     env.restore();
   }
