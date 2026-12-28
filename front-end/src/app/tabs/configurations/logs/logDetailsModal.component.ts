@@ -1,6 +1,6 @@
-import { Component, Input, OnChanges, OnInit } from '@angular/core';
+import { Component, ElementRef, Input, OnChanges, OnInit, ViewChild } from '@angular/core';
 import { ModalController } from '@ionic/angular';
-import { AuditLogFieldDiff, AuditLogRecord } from '@models/audit-log.model';
+import { AuditLogEmailPreview, AuditLogFieldDiff, AuditLogRecord } from '@models/audit-log.model';
 
 export interface DiffLineEntry {
   beforeText: string;
@@ -31,6 +31,22 @@ export class LogDetailsModalComponent implements OnInit, OnChanges {
   computedDiffs: ComputedFieldDiff[] = [];
   onlyChanges = false;
   showOnlyChangesToggle = false;
+  showEmailHtml = true;
+
+  @ViewChild('emailPreviewFrame')
+  set emailPreviewFrameRef(el: ElementRef<HTMLIFrameElement> | undefined) {
+    if (el?.nativeElement && this.log?.emailPreview?.html) {
+      el.nativeElement.srcdoc = this.log.emailPreview.html;
+    }
+  }
+
+  get emailPreview(): AuditLogEmailPreview | undefined {
+    return this.log?.emailPreview;
+  }
+
+  toggleEmailHtml(): void {
+    this.showEmailHtml = !this.showEmailHtml;
+  }
 
   constructor(private modalCtrl: ModalController) {}
 

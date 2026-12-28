@@ -64,16 +64,55 @@
       }
     }
 
-    .todoSummaryPill {
+    .todoHeaderActions {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .priorYearOpenBtn {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 5px 12px;
+      padding: 6px 12px;
       border-radius: 999px;
+      border: 1px solid rgba(0, 174, 239, 0.42);
+      background: rgba(0, 174, 239, 0.1);
+      color: var(--ion-color-primary, #00aeef);
       font-size: 0.78rem;
       font-weight: 700;
-      background: rgba(34, 197, 94, 0.14);
-      color: #15803d;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+
+      &:hover {
+        background: var(--ion-color-primary, #00aeef);
+        color: #ffffff;
+
+        .priorCountBadge {
+          background: rgba(255, 255, 255, 0.25);
+          color: #ffffff;
+        }
+      }
+
+      ion-icon {
+        font-size: 0.96rem;
+      }
+
+      .priorCountBadge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 18px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: rgba(0, 174, 239, 0.2);
+        color: #0284c7;
+        font-size: 0.72rem;
+        font-weight: 800;
+        line-height: 1;
+      }
     }
   }
 

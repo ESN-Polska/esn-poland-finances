@@ -140,7 +140,7 @@
 
         <div class="toolbarActions">
           <ion-button
-            *ngIf="stateService.canExport"
+            *ngIf="stateService.canExportSubtab('DOCUMENTS')"
             fill="outline"
             color="medium"
             class="exportBtn"
@@ -151,7 +151,7 @@
             CSV
           </ion-button>
           <ion-button
-            *ngIf="stateService.canExport"
+            *ngIf="stateService.canExportSubtab('DOCUMENTS')"
             fill="outline"
             color="medium"
             class="exportBtn"
@@ -609,8 +609,8 @@
                     <ion-icon name="wallet-outline"></ion-icon>
                     <span>{{ 'COMMON.ADVANCE' | translate }}</span>
                     <span *ngIf="getAdvanceNumber(advId) as advNum" class="advNumInline">{{ advNum }}</span>
-                    <span *ngIf="shouldShowLinkedAdvanceAmount(doc)" class="advNumInline">
-                      ({{ doc.linkedAdvanceAmount | number:'1.2-2' }} {{ doc.currency || 'PLN' }})
+                    <span *ngIf="shouldShowLinkedAdvanceAmount(doc)" class="pillAmt">
+                      {{ doc.linkedAdvanceAmount | financeNumber:{ currency: doc.currency || 'PLN' } }}
                     </span>
                   </button>
 
@@ -675,6 +675,17 @@
                   >
                     <ion-icon name="link-outline"></ion-icon>
                     <span class="pillText">{{ rel.targetInvoiceNumber || rel.targetDocId }}</span>
+                  </button>
+                  <button
+                    *ngFor="let g of getGrantBadges(doc)"
+                    type="button"
+                    class="linkedPillBtn grantPill"
+                    (click)="jumpToGrant(g.grantId, $event)"
+                    [title]="g.grantCode + (g.grantName ? ' — ' + g.grantName : '')"
+                  >
+                    <ion-icon name="bookmarks-outline"></ion-icon>
+                    <span class="pillText">{{ 'FINANCES.GRANTS.GRANT_BADGE_PREFIX' | translate }}: {{ g.grantCode }}</span>
+                    <span class="pillAmt">{{ g.grantTotalAmount | financeNumber:{ currency: g.grantCurrency } }}</span>
                   </button>
                 </div>
                 <ng-template #unassignedLinkedTpl>

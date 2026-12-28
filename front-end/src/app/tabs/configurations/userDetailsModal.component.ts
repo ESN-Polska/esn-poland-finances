@@ -75,7 +75,7 @@ export class UserDetailsModalComponent implements OnInit {
     private toastCtrl: ToastController,
     private translate: TranslateService,
     private usersService: UsersService,
-    private requestsService: RequestsService,
+    public requestsService: RequestsService,
     public app: AppService
   ) {}
 

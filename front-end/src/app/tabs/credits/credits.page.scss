@@ -52,6 +52,10 @@ ion-item {
   --background: var(--bg-card);
   --color: var(--text-dark, var(--ion-text-color));
   --border-radius: 12px;
+  --border-width: 0;
+  --inner-border-width: 0;
+  border-radius: 12px;
+  overflow: hidden;
   border: 1px solid var(--border-color);
   margin-bottom: 0;
   --padding-start: 16px;
@@ -63,8 +67,8 @@ ion-item {
     --color: var(--text-dark, var(--ion-text-color));
     font-size: 0.95rem;
     line-height: 1.55;
-    padding-top: 4px;
-    padding-bottom: 4px;
+    --padding-top: 6px;
+    --padding-bottom: 6px;
   }
 
   &.linkItem {

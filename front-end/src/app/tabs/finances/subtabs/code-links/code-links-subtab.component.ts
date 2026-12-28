@@ -235,28 +235,11 @@ export class CodeLinksSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('LINKS');
   }
 
   get canViewDocuments(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
-    );
+    return this.stateService.canAccessSubtab('DOCUMENTS');
   }
 
   get isArchived(): boolean {
@@ -643,10 +626,12 @@ export class CodeLinksSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  exportRows(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport || this.filteredItems.length === 0) return;
-    const year = this.activeLoadedYear ?? this.stateService.activeYear;
+  async exportRows(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('LINKS') || this.filteredItems.length === 0) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.activeLoadedYear ?? this.stateService.activeYear;
     const numberLocale = this.app.numberFormatLocale;
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
 
@@ -669,7 +654,9 @@ export class CodeLinksSubtabComponent implements OnInit, OnDestroy {
 
     const opts = {
       title: this.translate.instant('FINANCES.LINKS.EXPORT_TITLE', { year }),
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `links_${year}`,
       rows: this.filteredItems,
       activeFilters,

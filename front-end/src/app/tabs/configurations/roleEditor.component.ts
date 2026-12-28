@@ -182,11 +182,16 @@ import { AppService } from '@app/app.service';
                 ></ion-checkbox>
                 <ion-label class="ion-text-wrap">{{ group.permission }}</ion-label>
               </ion-item>
-              <ion-item class="permissionChild" *ngFor="let child of group.children">
+              <ion-item
+                class="permissionChild"
+                [class.permissionGrandChild]="isGrandChildPermission(child)"
+                *ngFor="let child of group.children"
+              >
                 <ion-checkbox
                   slot="start"
                   [disabled]="readOnly || isPermissionRestricted(child)"
                   [checked]="isPermissionChecked(child)"
+                  [indeterminate]="isSubGroupIndeterminate(child)"
                   (ionChange)="!readOnly && !isPermissionRestricted(child) && setPermission(child, $event.detail.checked)"
                 ></ion-checkbox>
                 <ion-label class="ion-text-wrap">{{ child }}</ion-label>
@@ -475,6 +480,21 @@ export class RoleEditorComponent implements OnInit {
     this.assignedUserIds = deduped;
   }
 
+  isGrandChildPermission(permission: AppPermission): boolean {
+    return (
+      permission === AppPermission.FINANCES.TRANSACTIONS_BANK ||
+      permission === AppPermission.FINANCES.TRANSACTIONS_CASH
+    );
+  }
+
+  isSubGroupIndeterminate(permission: AppPermission): boolean {
+    if (permission !== AppPermission.FINANCES.TRANSACTIONS) return false;
+    if (this.isPermissionChecked(permission)) return false;
+    const bankChecked = this.isPermissionChecked(AppPermission.FINANCES.TRANSACTIONS_BANK);
+    const cashChecked = this.isPermissionChecked(AppPermission.FINANCES.TRANSACTIONS_CASH);
+    return bankChecked !== cashChecked;
+  }
+
   isPermissionChecked(permission: AppPermission): boolean {
     return !!this.selectedAppPermissions[permission];
   }
@@ -491,6 +511,17 @@ export class RoleEditorComponent implements OnInit {
   setPermission(permission: AppPermission, checked: boolean): void {
     if (this.isPermissionRestricted(permission)) return;
     this.selectedAppPermissions[permission] = checked;
+    if (permission === AppPermission.FINANCES.TRANSACTIONS) {
+      if (!this.isPermissionRestricted(AppPermission.FINANCES.TRANSACTIONS_BANK)) {
+        this.selectedAppPermissions[AppPermission.FINANCES.TRANSACTIONS_BANK] = checked;
+      }
+      if (!this.isPermissionRestricted(AppPermission.FINANCES.TRANSACTIONS_CASH)) {
+        this.selectedAppPermissions[AppPermission.FINANCES.TRANSACTIONS_CASH] = checked;
+      }
+    }
+    if (!checked && this.isGrandChildPermission(permission)) {
+      this.selectedAppPermissions[AppPermission.FINANCES.TRANSACTIONS] = false;
+    }
     if (!checked) {
       const parent = this.permissionTree.find(group => group.children.includes(permission));
       if (parent) this.selectedAppPermissions[parent.permission] = false;
@@ -513,6 +544,9 @@ export class RoleEditorComponent implements OnInit {
       if (!group.children.length) return;
       if (this.isPermissionChecked(group.permission)) {
         group.children.forEach(child => (this.selectedAppPermissions[child] = true));
+      } else if (this.isPermissionChecked(AppPermission.FINANCES.TRANSACTIONS)) {
+        this.selectedAppPermissions[AppPermission.FINANCES.TRANSACTIONS_BANK] = true;
+        this.selectedAppPermissions[AppPermission.FINANCES.TRANSACTIONS_CASH] = true;
       }
       // Do NOT auto-promote selecting all children into the parent wildcard,
       // so future permissions added under the group are not silently granted.

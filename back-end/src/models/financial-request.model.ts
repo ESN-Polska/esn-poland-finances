@@ -75,6 +75,8 @@ export class FinancialRequest extends Resource {
   userPreferredUsername: string;
   userDisplayName: string;
   userEmail: string;
+  /** Preferred notification email resolved dynamically from user profile (never persisted). */
+  userNotificationEmail?: string;
   userAvatarURL?: string;
   section: string;
   country: string;
@@ -92,7 +94,9 @@ export class FinancialRequest extends Resource {
   guestPurpose?: string;
 
   position: string;
+  positionPresetId?: string;
   sourceOfFunding: string;
+  sourceOfFundingPresetId?: string;
   requestType: FinancialRequestType;
   status: RequestStatus;
 
@@ -106,6 +110,7 @@ export class FinancialRequest extends Resource {
   // Type C: Advance payment
   requestedAmountPLN?: number;
   explanationAndBudget?: string;
+  advanceAttachments?: AttachmentFile[];
 
   // Type D: Delegation
   delegationTotalAmount?: number;
@@ -157,6 +162,7 @@ export class FinancialRequest extends Resource {
     this.userPreferredUsername = rawPref || rawNick || this.userId || '';
     this.userDisplayName = this.clean(x.userDisplayName, String);
     this.userEmail = this.clean(x.userEmail, String);
+    this.userNotificationEmail = this.clean(x.userNotificationEmail, String) || undefined;
     this.userAvatarURL = this.clean(x.userAvatarURL, String, '');
     this.section = this.clean(x.section, String);
     this.country = this.clean(x.country, String);
@@ -175,7 +181,9 @@ export class FinancialRequest extends Resource {
     this.guestPurpose = this.clean(x.guestPurpose, String);
 
     this.position = this.clean(x.position, String)?.slice(0, 150);
+    this.positionPresetId = this.clean(x.positionPresetId, String)?.trim().slice(0, 100) || undefined;
     this.sourceOfFunding = this.clean(x.sourceOfFunding, String)?.slice(0, 150);
+    this.sourceOfFundingPresetId = this.clean(x.sourceOfFundingPresetId, String)?.trim().slice(0, 100) || undefined;
     this.requestType = this.clean(x.requestType, String, 'INVOICE_TO_PAY');
     this.status = this.clean(x.status, String, 'DRAFT');
 
@@ -202,6 +210,7 @@ export class FinancialRequest extends Resource {
     const rawDelAmount = this.clean(x.delegationTotalAmount, Number);
     this.delegationTotalAmount = rawDelAmount !== undefined ? Math.max(0, rawDelAmount) : undefined;
     this.explanationAndBudget = this.clean(x.explanationAndBudget, String)?.slice(0, 2000);
+    this.advanceAttachments = Array.isArray(x.advanceAttachments) ? x.advanceAttachments : [];
 
     if (this.requestType === 'ADVANCE_PAYMENT') {
       if (this.requestedAmountPLN !== undefined && this.requestedAmountPLN !== null) {

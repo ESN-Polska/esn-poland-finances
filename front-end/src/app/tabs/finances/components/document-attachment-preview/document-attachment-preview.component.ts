@@ -114,6 +114,12 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     const type = this.resolvedContextType;
     const id = this.resolvedContextId;
     if (!type && !id) return undefined;
+    if (
+      (type === 'subledger' || type === 'document' || type === 'fiscal' || type === 'document_inbox' || type === 'request') &&
+      !id
+    ) {
+      return undefined;
+    }
     return { contextType: type, contextId: id };
   }
 
@@ -801,6 +807,11 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     }
 
     const urlWithView = att.url.includes('#') ? att.url : `${att.url}#view=FitH`;
+    if (!/^(https?:|blob:)/i.test(urlWithView)) {
+      this.safePdfUrl = null;
+      this.lastUrlKey = '';
+      return;
+    }
     if (urlWithView === this.lastUrlKey && this.safePdfUrl) {
       return;
     }

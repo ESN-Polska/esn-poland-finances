@@ -5,18 +5,24 @@ import {
   Configurations,
   DEFAULT_CONFIGURATION_PAGE_SECTIONS_ORDER,
   EmailTemplates,
+  FIELD_PRESET_LABEL_MAX_LENGTH,
   FinancialRequestType,
   formatSenderName,
   GuestInvitation,
   isGuestInvitationExpired,
   isValidGuestEmail,
-  normalizeIsoUtcTimestamp
+  normalizeIsoUtcTimestamp,
+  resolveActivePresetEntries,
+  resolveAllPresetEntries,
+  resolveFieldPresetEntries,
+  stripComputedRequestsConfigFields
 } from '../models/configurations.model';
 import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { verifyAppJwt } from '../services/jwtAuth';
 import {
   cleanupRemovedAttachmentsFromS3,
   closedYearsContainS3Key,
+  findRemovedFrozenAuditArchiveKeys,
   isS3KeyUploadedByUser
 } from '../services/attachmentCleanup';
 import {
@@ -38,6 +44,7 @@ import {
 } from '../services/sesTemplates';
 import { isEmailInBlockList } from './sesNotifications';
 import { invalidateLogsConfigCache, logEntityChange, writeAuditLog } from '../services/auditLogService';
+import { logSesEmailSent } from '../services/sesEmailLogger';
 import { normalizeLogsConfig } from '../models/audit-log.model';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -132,6 +139,12 @@ class ConfigurationsRC extends ResourceController {
             );
             if (!isInviteActive) {
               guestAllowed = false;
+            } else if (invitation) {
+              candidateUser.guestPurpose = invitation.purpose;
+              candidateUser.guestPosition = invitation.position;
+              candidateUser.guestPositionPresetId = invitation.positionPresetId;
+              candidateUser.guestDefaultSourceOfFunding = invitation.defaultSourceOfFunding;
+              candidateUser.guestDefaultSourceOfFundingPresetId = invitation.defaultSourceOfFundingPresetId;
             }
           } else {
             if (Array.isArray(dbUser.roles)) {
@@ -173,7 +186,7 @@ class ConfigurationsRC extends ResourceController {
       user.isManager ||
       user.isAuditor ||
       user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
+      user.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
       user.hasPermission(AppPermission.FINANCES.MANAGE) ||
       user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
       user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) ||
@@ -200,6 +213,35 @@ class ConfigurationsRC extends ResourceController {
       user.isAuditor ||
       hasAnyFinancesReadPermission(user) ||
       user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES)
+    );
+  }
+
+  private canViewRequestPresetRules(user: User | null): boolean {
+    if (!user || user.isGuest) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.isAuditor ||
+      user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS)
+    );
+  }
+
+  private canViewGuestInvitePresets(user: User | null): boolean {
+    return this.canViewRequestPresetRules(user) || this.canViewGuestInvitations(user);
+  }
+
+  private canViewAllPresetLabels(user: User | null): boolean {
+    if (!user || user.isGuest) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.isAuditor ||
+        user.hasPermission(AppPermission.REQUESTS.VIEW_ALL) ||
+        user.hasPermission(AppPermission.REQUESTS.EXPORT) ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+        user.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
+        user.hasPermission(AppPermission.REQUESTS.PARENT) ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.REQUESTS)
     );
   }
 
@@ -312,6 +354,44 @@ class ConfigurationsRC extends ResourceController {
       delete incomingBody.financesConfig.ksefConfig;
     }
 
+    // Never persist computed preset projections, and preserve redacted/omitted preset rules.
+    if (incomingBody.requestsConfig && typeof incomingBody.requestsConfig === 'object') {
+      stripComputedRequestsConfigFields(incomingBody.requestsConfig);
+    }
+    if (!this.canViewRequestPresetRules(this.user)) {
+      if (prev.requestsConfig?.positionPresets !== undefined || prev.requestsConfig?.sourceOfFundingPresets !== undefined) {
+        const nextReqCfg: Record<string, any> =
+          incomingBody.requestsConfig && typeof incomingBody.requestsConfig === 'object'
+            ? { ...incomingBody.requestsConfig }
+            : toPlainObject(prev.requestsConfig || {});
+        stripComputedRequestsConfigFields(nextReqCfg);
+        if (prev.requestsConfig?.positionPresets !== undefined) {
+          nextReqCfg.positionPresets = toPlainObject(prev.requestsConfig.positionPresets);
+        } else {
+          delete nextReqCfg.positionPresets;
+        }
+        if (prev.requestsConfig?.sourceOfFundingPresets !== undefined) {
+          nextReqCfg.sourceOfFundingPresets = toPlainObject(prev.requestsConfig.sourceOfFundingPresets);
+        } else {
+          delete nextReqCfg.sourceOfFundingPresets;
+        }
+        incomingBody.requestsConfig = nextReqCfg;
+      } else if (incomingBody.requestsConfig && typeof incomingBody.requestsConfig === 'object') {
+        delete incomingBody.requestsConfig.positionPresets;
+        delete incomingBody.requestsConfig.sourceOfFundingPresets;
+      }
+    } else if (incomingBody.requestsConfig && typeof incomingBody.requestsConfig === 'object') {
+      if (incomingBody.requestsConfig.positionPresets === undefined && prev.requestsConfig?.positionPresets !== undefined) {
+        incomingBody.requestsConfig.positionPresets = toPlainObject(prev.requestsConfig.positionPresets);
+      }
+      if (
+        incomingBody.requestsConfig.sourceOfFundingPresets === undefined &&
+        prev.requestsConfig?.sourceOfFundingPresets !== undefined
+      ) {
+        incomingBody.requestsConfig.sourceOfFundingPresets = toPlainObject(prev.requestsConfig.sourceOfFundingPresets);
+      }
+    }
+
     return incomingBody;
   }
 
@@ -322,6 +402,16 @@ class ConfigurationsRC extends ResourceController {
     if (sanitized.financesConfig?.ksefConfig !== undefined) {
       delete sanitized.financesConfig.ksefConfig;
     }
+
+    const rawPosPresets = sanitized.requestsConfig?.positionPresets;
+    const rawFundPresets = sanitized.requestsConfig?.sourceOfFundingPresets;
+    const guestExtraPosIds = this.user?.isGuest && this.user.guestPositionPresetId ? [this.user.guestPositionPresetId] : [];
+    const guestExtraFundIds =
+      this.user?.isGuest && this.user.guestDefaultSourceOfFundingPresetId
+        ? [this.user.guestDefaultSourceOfFundingPresetId]
+        : [];
+    const availablePositionPresets = resolveFieldPresetEntries(rawPosPresets, this.user, guestExtraPosIds);
+    const availableSourceOfFundingPresets = resolveFieldPresetEntries(rawFundPresets, this.user, guestExtraFundIds);
 
     if (!this.user || this.user.isGuest) {
       const publicFields = [
@@ -337,6 +427,10 @@ class ConfigurationsRC extends ResourceController {
         'appLogoURLDarkMode',
         'appLogoURLEmail',
         'organisationLogoURL',
+        'exportOrganisationName',
+        'exportOrganisationNip',
+        'exportPdfFooterMode',
+        'exportFooterOrganisationName',
         'timezone',
         'usersOriginDisplay',
         'forcedLanguage',
@@ -358,8 +452,7 @@ class ConfigurationsRC extends ResourceController {
         'guestAccessAllowedRequestTypes',
         'guestAccessDefaultExpirationDays',
         'guestAccessInstructions',
-        'guestAccessRequirePurpose',
-        'requestsConfig'
+        'guestAccessRequirePurpose'
       ];
       const publicSubset: Record<string, any> = {};
       for (const field of publicFields) {
@@ -367,7 +460,41 @@ class ConfigurationsRC extends ResourceController {
           publicSubset[field] = sanitized[field];
         }
       }
+      if (sanitized.requestsConfig && typeof sanitized.requestsConfig === 'object') {
+        publicSubset.requestsConfig = {
+          maxDocumentsPerRequest: sanitized.requestsConfig.maxDocumentsPerRequest,
+          maxFinancialAmount: sanitized.requestsConfig.maxFinancialAmount,
+          availablePositionPresets,
+          availableSourceOfFundingPresets
+        };
+      }
       return publicSubset as Configurations;
+    }
+
+    if (sanitized.requestsConfig && typeof sanitized.requestsConfig === 'object') {
+      sanitized.requestsConfig = {
+        ...sanitized.requestsConfig,
+        availablePositionPresets,
+        availableSourceOfFundingPresets
+      };
+      if (this.canViewGuestInvitePresets(this.user)) {
+        sanitized.requestsConfig.guestInvitePositionPresets = resolveActivePresetEntries(rawPosPresets);
+        sanitized.requestsConfig.guestInviteSourceOfFundingPresets = resolveActivePresetEntries(rawFundPresets);
+      } else {
+        delete sanitized.requestsConfig.guestInvitePositionPresets;
+        delete sanitized.requestsConfig.guestInviteSourceOfFundingPresets;
+      }
+      if (this.canViewAllPresetLabels(this.user)) {
+        sanitized.requestsConfig.allPositionPresetLabels = resolveAllPresetEntries(rawPosPresets);
+        sanitized.requestsConfig.allSourceOfFundingPresetLabels = resolveAllPresetEntries(rawFundPresets);
+      } else {
+        delete sanitized.requestsConfig.allPositionPresetLabels;
+        delete sanitized.requestsConfig.allSourceOfFundingPresetLabels;
+      }
+      if (!this.canViewRequestPresetRules(this.user)) {
+        delete sanitized.requestsConfig.positionPresets;
+        delete sanitized.requestsConfig.sourceOfFundingPresets;
+      }
     }
 
     // Always strip server-side guest token hashes from any API response
@@ -451,6 +578,7 @@ class ConfigurationsRC extends ResourceController {
     }
 
     this.assertValidIncomingClosedYearS3Keys(newConfigurations, this.configurations);
+    stripComputedRequestsConfigFields(newConfigurations.requestsConfig);
 
     if (DDB_TABLES.configurations) {
       const putParams: any = {
@@ -659,6 +787,14 @@ class ConfigurationsRC extends ResourceController {
     nextConfigs: Configurations,
     prevConfigs?: Configurations
   ): void {
+    const removedFrozenAuditKeys = findRemovedFrozenAuditArchiveKeys(prevConfigs, nextConfigs);
+    if (removedFrozenAuditKeys.length > 0) {
+      this.returnStatusCode = 403;
+      throw new HandledError(
+        'Forbidden: closed-year audit archive files are immutable while the year is closed'
+      );
+    }
+
     const closedYears = nextConfigs?.financesConfig?.closedYears;
     if (!closedYears || typeof closedYears !== 'object') return;
     const allowAnyManagedKey = Boolean(this.user?.isAdministrator || this.user?.isManager);
@@ -668,7 +804,8 @@ class ConfigurationsRC extends ResourceController {
       if (!entry) continue;
       const attachments = [
         ...(entry.financialStatementAttachments || []),
-        ...(entry.resolutionAttachments || [])
+        ...(entry.resolutionAttachments || []),
+        ...(entry.auditArchiveAttachments || [])
       ];
       for (const att of attachments) {
         const rawKey = String(att?.s3Key || '').trim();
@@ -814,6 +951,8 @@ class ConfigurationsRC extends ResourceController {
     try {
       await ses.testTemplate(fullTemplateName, {
         user: 'Jan Kowalski',
+        submitterName: 'Jan Kowalski',
+        section: 'ESN Poland',
         title: 'Example Purpose',
         detail: '150.00 PLN',
         url: BASE_URL,
@@ -822,6 +961,14 @@ class ConfigurationsRC extends ResourceController {
         requestId: '1/2026',
         status: 'SUBMITTED',
         hasPaymentConfirmation: true,
+        advanceNumber: '01/2026',
+        amount: '500.00 PLN',
+        payoutDate: '2026-01-15',
+        dueDate: '2026-02-15',
+        returnTransferTitle: 'Zwrot zaliczki 01/2026',
+        badgeText: 'Prośba o rozliczenie',
+        headline: 'Rozlicz zaliczkę 01/2026',
+        summary: '2 poz., 2 plik(ów)',
         code: '482915',
         expiresInMinutes: '15',
         targetEmail: 'jan.kowalski@example.com',
@@ -874,9 +1021,11 @@ class ConfigurationsRC extends ResourceController {
     const isReviewer = emailTemplate.startsWith('REQUEST_SUBMITTED_REVIEWER');
     const isVerification = emailTemplate.startsWith('NOTIFICATION_EMAIL_VERIFICATION');
     const isEmailChanged = emailTemplate.startsWith('NOTIFICATION_EMAIL_CHANGED');
+    const isAdvanceSettlement = emailTemplate.startsWith('ADVANCE_SETTLEMENT_');
+    const isAdvanceReviewer = emailTemplate.startsWith('ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER');
     const templateData = {
       user: this.user ? this.user.getDisplayName() : 'User',
-      submitterName: isReviewer ? 'Anna Nowak' : undefined,
+      submitterName: isReviewer || isAdvanceReviewer ? 'Anna Nowak' : undefined,
       submitterEmail: isReviewer ? 'anna.nowak@esn.pl' : undefined,
       code: isVerification ? '482915' : undefined,
       expiresInMinutes: isVerification ? '15' : undefined,
@@ -884,11 +1033,23 @@ class ConfigurationsRC extends ResourceController {
       previousEmail: isEmailChanged ? (this.user?.email || 'jan.kowalski@esn.pl') : undefined,
       newEmail: isEmailChanged ? toEmail : undefined,
       adminActor: isEmailChanged ? '' : undefined,
+      advanceNumber: isAdvanceSettlement ? '04/2026' : undefined,
+      amount: isAdvanceSettlement ? '800.00 PLN' : undefined,
+      payoutDate: isAdvanceSettlement ? '2026-12-10' : undefined,
+      dueDate: isAdvanceSettlement ? '2027-01-06' : undefined,
+      returnTransferTitle: isAdvanceSettlement ? (isEnglish ? 'Advance return 04/2026' : 'Zwrot zaliczki 04/2026') : undefined,
+      badgeText: isAdvanceSettlement ? (isEnglish ? 'Settlement requested' : 'Prośba o rozliczenie') : undefined,
+      headline: isAdvanceSettlement ? (isEnglish ? 'Settle advance 04/2026' : 'Rozlicz zaliczkę 04/2026') : undefined,
+      summary: isAdvanceReviewer ? (isEnglish ? '2 item(s), 3 file(s)' : '2 poz., 3 plik(ów)') : undefined,
       title: isGuest ? (isEnglish ? 'National Assembly 2026' : 'Zjazd Krajowy 2026') : (isEnglish ? 'Travel Reimbursement' : 'Zwrot kosztów podróży'),
       detail: isGuest ? '31.12.2026' : '250.00 PLN',
       section: isReviewer ? 'ESN SGH Warsaw' : undefined,
       url: isGuest
         ? `${BASE_URL}/auth?guestToken=sample-token`
+        : isAdvanceReviewer
+        ? `${BASE_URL}/t/finances?tab=ADVANCES&year=2026`
+        : isAdvanceSettlement
+        ? `${BASE_URL}/t/requests/settle-advance/sample-id`
         : isReviewer
         ? `${BASE_URL}/t/requests/review/2026/1`
         : `${BASE_URL}/t/requests/view/2026/1`,
@@ -917,6 +1078,22 @@ class ConfigurationsRC extends ResourceController {
       }, {
         ...SES_CONFIG,
         sourceName: senderName
+      });
+      await logSesEmailSent({
+        ddb,
+        ses,
+        stage: STAGE,
+        toAddresses: [toEmail],
+        templateName,
+        templateData,
+        actor: this.user,
+        entityType: 'EMAIL_TEMPLATE',
+        entityId: emailTemplate,
+        entityLabel: templateName,
+        action: 'SES_TEST_EMAIL_SENT',
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
       });
     } catch (error: any) {
       this.logger.error('Sending test email failed', error, { template: `${templateName}-${STAGE}` });
@@ -980,12 +1157,18 @@ class ConfigurationsRC extends ResourceController {
       guestName,
       guestEmail,
       purpose,
-      position: payload.position ? String(payload.position).trim() : undefined,
+      position: payload.position
+        ? String(payload.position).trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH)
+        : undefined,
+      positionPresetId: payload.positionPresetId ? String(payload.positionPresetId).trim().slice(0, 100) : undefined,
       allowedRequestTypes: Array.isArray(payload.allowedRequestTypes)
         ? (payload.allowedRequestTypes.map(String).filter(Boolean) as FinancialRequestType[])
         : [],
       defaultSourceOfFunding: payload.defaultSourceOfFunding
-        ? String(payload.defaultSourceOfFunding).trim()
+        ? String(payload.defaultSourceOfFunding).trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH)
+        : undefined,
+      defaultSourceOfFundingPresetId: payload.defaultSourceOfFundingPresetId
+        ? String(payload.defaultSourceOfFundingPresetId).trim().slice(0, 100)
         : undefined,
       maxAmount:
         payload.maxAmount !== undefined && Number(payload.maxAmount) > 0
@@ -1308,6 +1491,21 @@ class ConfigurationsRC extends ResourceController {
         subject: safeSubject,
         html: safeHtml
       }, sesParams);
+      await logSesEmailSent({
+        ddb,
+        stage: STAGE,
+        toAddresses: [invite.guestEmail],
+        subject: safeSubject,
+        html: safeHtml,
+        actor: this.user,
+        entityType: 'GUEST_INVITATION',
+        entityId: invite.id,
+        entityLabel: invite.guestName,
+        action: 'SES_GUEST_INVITATION_SENT',
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
     } else {
       // Send templated email
       const templateEnum = effectiveLang === 'en' ? EmailTemplates.GUEST_INVITATION_EN : EmailTemplates.GUEST_INVITATION_PL;
@@ -1346,6 +1544,22 @@ class ConfigurationsRC extends ResourceController {
           throw err;
         }
       }
+      await logSesEmailSent({
+        ddb,
+        ses,
+        stage: STAGE,
+        toAddresses: [invite.guestEmail],
+        templateName,
+        templateData,
+        actor: this.user,
+        entityType: 'GUEST_INVITATION',
+        entityId: invite.id,
+        entityLabel: invite.guestName,
+        action: 'SES_GUEST_INVITATION_SENT',
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
     }
 
     return {
@@ -1438,7 +1652,6 @@ class ConfigurationsRC extends ResourceController {
       'appLogoURL',
       'appLogoURLDarkMode',
       'appLogoURLEmail',
-      'organisationLogoURL',
       'timezone',
       'usersOriginDisplay',
       'forcedLanguage',
@@ -1479,6 +1692,10 @@ class ConfigurationsRC extends ResourceController {
       'privacyPolicyURL',
       'csvExportSettings',
       'bankExportSettings',
+      'exportOrganisationName',
+      'exportOrganisationNip',
+      'exportPdfFooterMode',
+      'exportFooterOrganisationName',
       'logsConfig'
     ].filter(
       field =>
@@ -1607,7 +1824,6 @@ class ConfigurationsRC extends ResourceController {
       'appLogoURL',
       'appLogoURLDarkMode',
       'appLogoURLEmail',
-      'organisationLogoURL',
       'timezone',
       'usersOriginDisplay',
       'forcedLanguage',
@@ -1626,7 +1842,12 @@ class ConfigurationsRC extends ResourceController {
 
     const exportFields = [
       'csvExportSettings',
-      'bankExportSettings'
+      'bankExportSettings',
+      'organisationLogoURL',
+      'exportOrganisationName',
+      'exportOrganisationNip',
+      'exportPdfFooterMode',
+      'exportFooterOrganisationName'
     ];
 
     const requestsFields = [

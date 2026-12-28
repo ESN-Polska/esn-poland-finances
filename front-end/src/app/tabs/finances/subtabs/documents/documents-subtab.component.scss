@@ -759,6 +759,16 @@
       font-family: monospace;
       font-weight: 700;
     }
+
+    .pillAmt {
+      font-size: 0.71rem;
+      font-weight: 600;
+      opacity: 0.85;
+      font-variant-numeric: tabular-nums;
+      padding-left: 5px;
+      border-left: 1px solid currentColor;
+      white-space: nowrap;
+    }
   }
   &.delegation {
     background: rgba(14, 165, 233, 0.14);
@@ -836,6 +846,16 @@
 
       &:hover {
         background: #0d9488;
+        color: #ffffff;
+      }
+    }
+
+    &.grantPill {
+      background: rgba(16, 185, 129, 0.14);
+      color: #059669;
+
+      &:hover {
+        background: #059669;
         color: #ffffff;
       }
     }
@@ -1186,6 +1206,16 @@ body.dark {
   .linkedTxGroup .linkedPillBtn.refPill {
     background: rgba(255, 255, 255, 0.1);
     color: #cbd5e1;
+  }
+
+  .linkedTxGroup .linkedPillBtn.grantPill {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399;
+
+    &:hover {
+      background: #059669;
+      color: #ffffff;
+    }
   }
 
   .korBadge {

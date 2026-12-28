@@ -84,7 +84,7 @@
       </div>
     </div>
 
-    <div class="summaryExportsGrid" *ngIf="stateService.canExport">
+    <div class="summaryExportsGrid" *ngIf="stateService.canExportSubtab('SUMMARY')">
       <div class="cashflowExportCard skeletonExportCard" *ngFor="let i of [1, 2]">
         <div class="cashflowExportHeader">
           <div class="cashflowTitleWrap">
@@ -114,10 +114,21 @@
             <p>{{ 'FINANCES.SUMMARY.TODO_SUBTITLE' | translate }}</p>
           </div>
         </div>
-        <span class="todoSummaryPill allClear" *ngIf="totalTodoIssuesCount === 0">
-          <ion-icon name="checkmark-circle-outline"></ion-icon>
-          {{ 'FINANCES.SUMMARY.TODO_ALL_CLEAR' | translate }}
-        </span>
+        <div class="todoHeaderActions">
+          <button
+            *ngIf="canShowPriorYearOpenItems"
+            type="button"
+            class="priorYearOpenBtn"
+            (click)="openPriorYearOpenItemsModal()"
+            [title]="'FINANCES.PRIOR_YEAR_OPEN_ITEMS.BTN_HINT' | translate"
+          >
+            <ion-icon name="time-outline"></ion-icon>
+            <span>{{ 'FINANCES.PRIOR_YEAR_OPEN_ITEMS.BTN' | translate }}</span>
+            <span class="priorCountBadge" *ngIf="priorYearOpenItemsCount !== null && priorYearOpenItemsCount > 0">
+              {{ priorYearOpenItemsCount }}
+            </span>
+          </button>
+        </div>
       </div>
 
       <div class="todoGrid">
@@ -318,11 +329,11 @@
             <span class="lastImportLabel">{{ 'FINANCES.SUMMARY.LAST_IMPORT' | translate }}:</span>
             <span class="lastImportValue">{{ lastImportedBookingDate ? (lastImportedBookingDate | appDate) : ('FINANCES.SUMMARY.NO_TRANSACTIONS' | translate) }}</span>
           </div>
-          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportSummary('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-button *ngIf="stateService.canExportSubtab('SUMMARY')" fill="outline" size="small" color="medium" (click)="exportSummary('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
             <ion-icon slot="start" name="download-outline"></ion-icon>
             CSV
           </ion-button>
-          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportSummary('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-button *ngIf="stateService.canExportSubtab('SUMMARY')" fill="outline" size="small" color="medium" (click)="exportSummary('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
             <ion-icon slot="start" name="document-text-outline"></ion-icon>
             PDF
           </ion-button>
@@ -489,7 +500,7 @@
     </div>
 
     <!-- Exports Grid: Cashflow XLSX & Documents ZIP -->
-    <div class="summaryExportsGrid" *ngIf="stateService.canExport">
+    <div class="summaryExportsGrid" *ngIf="stateService.canExportSubtab('SUMMARY')">
       <div class="cashflowExportCard">
         <div class="cashflowExportHeader">
           <div class="cashflowTitleWrap">

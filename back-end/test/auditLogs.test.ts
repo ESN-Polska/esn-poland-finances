@@ -132,6 +132,11 @@ test('listMonthsInRange, normalizeLogsConfig, and computeExpiresAtEpoch work cor
 test('escapeCsvFormulaCell neutralizes formula injection and quotes delimiters', () => {
   assert.equal(escapeCsvFormulaCell('=SUM(A1:A2)'), "'=SUM(A1:A2)");
   assert.equal(escapeCsvFormulaCell('+cmd'), "'+cmd");
+  assert.equal(escapeCsvFormulaCell('  =1+1'), "'  =1+1");
+  assert.equal(escapeCsvFormulaCell('\t+cmd'), "'\t+cmd");
+  assert.equal(escapeCsvFormulaCell('\r-1'), '"\'\r-1"');
+  assert.equal(escapeCsvFormulaCell('  @SUM(1,2)'), '"\'  @SUM(1,2)"');
+  assert.equal(escapeCsvFormulaCell('  @SUM'), "'  @SUM");
   assert.equal(escapeCsvFormulaCell('a;b'), '"a;b"');
   assert.equal(escapeCsvFormulaCell('simple'), 'simple');
 });

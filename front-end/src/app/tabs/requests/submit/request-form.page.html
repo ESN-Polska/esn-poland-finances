@@ -53,42 +53,112 @@
 
         <div class="formGrid">
           <div class="formGroup">
-            <label class="inputLabel">{{ 'COMMON.POSITION' | translate }} *</label>
-            <input
-              type="text"
-              class="formInput"
-              [class.readOnlyInput]="isPositionLocked"
-              [class.is-invalid]="isFieldInvalid('position')"
-              [readonly]="isPositionLocked"
-              [(ngModel)]="request.position"
-              name="position"
-              maxlength="100"
-              required
-              [placeholder]="'REQUESTS.PLACEHOLDERS.POSITION' | translate"
-            />
+            <div class="presetLabelRow">
+              <label class="inputLabel">{{ 'COMMON.POSITION' | translate }} *</label>
+              <button
+                type="button"
+                class="backToListBtn"
+                *ngIf="!isPositionLocked && positionPresetEntries.length > 0 && positionMode === 'custom'"
+                (click)="backToPositionPresets()"
+              >
+                {{ 'REQUESTS.PRESETS.BACK_TO_LIST' | translate }}
+              </button>
+            </div>
+            <ng-container *ngIf="isPositionLocked || positionPresetEntries.length === 0 || positionMode === 'custom'; else positionPresetSelect">
+              <input
+                id="requestPositionCustomInput"
+                type="text"
+                class="formInput"
+                [class.readOnlyInput]="isPositionLocked"
+                [class.is-invalid]="isFieldInvalid('position')"
+                [readonly]="isPositionLocked"
+                [ngModel]="isPositionLocked ? lockedPositionDisplay : request.position"
+                (ngModelChange)="onCustomPositionChange($event)"
+                name="position"
+                maxlength="100"
+                required
+                [placeholder]="'REQUESTS.PLACEHOLDERS.POSITION' | translate"
+              />
+            </ng-container>
+            <ng-template #positionPresetSelect>
+              <select
+                class="formInput"
+                [class.is-invalid]="isFieldInvalid('position')"
+                [ngModel]="request.positionPresetId || ''"
+                (ngModelChange)="onPositionPresetChange($event)"
+                name="position"
+                required
+              >
+                <option value="">{{ 'REQUESTS.PRESETS.SELECT_POSITION' | translate }}</option>
+                <option *ngFor="let opt of positionPresetEntries" [value]="opt.id">{{ getPresetOptionLabel(opt) }}</option>
+                <option [value]="PRESET_CUSTOM_OPTION">{{ 'REQUESTS.PRESETS.OTHER_CUSTOM' | translate }}</option>
+              </select>
+            </ng-template>
             <span class="errorText" *ngIf="isFieldInvalid('position')">
               {{ 'REQUESTS.VALIDATION.POSITION_REQUIRED' | translate }}
             </span>
           </div>
 
           <div class="formGroup">
-            <label class="inputLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }} *</label>
-            <input
-              type="text"
-              class="formInput"
-              [class.readOnlyInput]="isSourceOfFundingLocked"
-              [class.is-invalid]="isFieldInvalid('sourceOfFunding')"
-              [readonly]="isSourceOfFundingLocked"
-              [(ngModel)]="request.sourceOfFunding"
-              name="sourceOfFunding"
-              maxlength="100"
-              required
-              [placeholder]="'REQUESTS.PLACEHOLDERS.FUNDING_SOURCE' | translate"
-            />
+            <div class="presetLabelRow">
+              <label class="inputLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }} *</label>
+              <button
+                type="button"
+                class="backToListBtn"
+                *ngIf="!isSourceOfFundingLocked && fundingPresetEntries.length > 0 && fundingMode === 'custom'"
+                (click)="backToFundingPresets()"
+              >
+                {{ 'REQUESTS.PRESETS.BACK_TO_LIST' | translate }}
+              </button>
+            </div>
+            <ng-container *ngIf="isSourceOfFundingLocked || fundingPresetEntries.length === 0 || fundingMode === 'custom'; else fundingPresetSelect">
+              <input
+                id="requestFundingCustomInput"
+                type="text"
+                class="formInput"
+                [class.readOnlyInput]="isSourceOfFundingLocked"
+                [class.is-invalid]="isFieldInvalid('sourceOfFunding')"
+                [readonly]="isSourceOfFundingLocked"
+                [ngModel]="isSourceOfFundingLocked ? lockedFundingDisplay : request.sourceOfFunding"
+                (ngModelChange)="onCustomFundingChange($event)"
+                name="sourceOfFunding"
+                maxlength="100"
+                required
+                [placeholder]="'REQUESTS.PLACEHOLDERS.FUNDING_SOURCE' | translate"
+              />
+            </ng-container>
+            <ng-template #fundingPresetSelect>
+              <select
+                class="formInput"
+                [class.is-invalid]="isFieldInvalid('sourceOfFunding')"
+                [ngModel]="request.sourceOfFundingPresetId || ''"
+                (ngModelChange)="onFundingPresetChange($event)"
+                name="sourceOfFunding"
+                required
+              >
+                <option value="">{{ 'REQUESTS.PRESETS.SELECT_FUNDING' | translate }}</option>
+                <option *ngFor="let opt of fundingPresetEntries" [value]="opt.id">{{ getPresetOptionLabel(opt) }}</option>
+                <option [value]="PRESET_CUSTOM_OPTION">{{ 'REQUESTS.PRESETS.OTHER_CUSTOM' | translate }}</option>
+              </select>
+            </ng-template>
             <span class="errorText" *ngIf="isFieldInvalid('sourceOfFunding')">
               {{ 'REQUESTS.VALIDATION.FUNDING_REQUIRED' | translate }}
             </span>
           </div>
+        </div>
+
+        <div class="sectionInfoFooter" *ngIf="showSectionInfo && activeFormSectionLabel">
+          <span class="sectionInfoText">
+            {{ 'COMMON.SECTION' | translate }}: <strong>{{ activeFormSectionLabel }}</strong>
+          </span>
+          <button
+            *ngIf="canLinkSectionToProfile"
+            type="button"
+            class="sectionChangeLink"
+            (click)="goToProfileSectionSettings()"
+          >
+            {{ 'REQUESTS.SECTION_INFO.CHANGE_IN_PROFILE' | translate }}
+          </button>
         </div>
       </div>
 
@@ -685,6 +755,45 @@
           <span class="errorText" *ngIf="isFieldInvalid('explanationAndBudget')">
             {{ 'REQUESTS.VALIDATION.EXPLANATION_REQUIRED' | translate }}
           </span>
+        </div>
+
+        <!-- Optional Supporting Attachments -->
+        <div class="formGroup mt-4">
+          <div class="cardHeaderRow advanceAttachmentsHeader">
+            <div class="labelWithHint">
+              <label class="inputLabel">{{ 'REQUESTS.FIELDS.ADVANCE_ATTACHMENTS' | translate }}</label>
+              <p class="attachmentHint">{{ 'REQUESTS.ADVANCE_ATTACHMENTS_HINT' | translate }}</p>
+            </div>
+            <button type="button" class="inlineAddBtn" (click)="advanceFilesInput.click()">
+              <ion-icon name="add-circle-outline"></ion-icon>
+              {{ 'REQUESTS.ADD_ATTACHMENT_FILE' | translate }}
+            </button>
+          </div>
+          <input
+            type="file"
+            multiple
+            class="hiddenFileInput"
+            #advanceFilesInput
+            (change)="onMultipleFilesSelected($event, 'advanceAttachments')"
+            accept=".pdf,.xlsx,.xls,.docx,.doc,.png,.jpg,.jpeg,.csv"
+          />
+          <div class="multiFilesList" *ngIf="request.advanceAttachments && request.advanceAttachments.length > 0">
+            <div class="fileAttachedRow" *ngFor="let att of request.advanceAttachments; let ai = index">
+              <ion-icon [name]="getAttachmentIcon(att)" class="docIcon"></ion-icon>
+              <span class="attachedName">{{ att.fileName }}</span>
+              <button type="button" class="removeFileBtn" (click)="removeMultipleFile('advanceAttachments', ai)">
+                <ion-icon name="close-circle"></ion-icon>
+              </button>
+            </div>
+          </div>
+          <div
+            *ngIf="!request.advanceAttachments || request.advanceAttachments.length === 0"
+            class="uploadPlaceholder"
+            (click)="advanceFilesInput.click()"
+          >
+            <ion-icon name="cloud-upload-outline"></ion-icon>
+            <span>{{ 'REQUESTS.UPLOAD_ADVANCE_ATTACHMENTS' | translate }}</span>
+          </div>
         </div>
       </div>
 

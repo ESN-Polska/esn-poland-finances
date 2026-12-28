@@ -10,7 +10,8 @@ import {
   isBudgetGroup,
   isBudgetLine
 } from '@models/annual-budget.model';
-import { DateFormatOption, DEFAULT_DATE_FORMAT } from '@models/configurations.model';
+import { DateFormatOption, DEFAULT_DATE_FORMAT, ExportPdfFooterMode } from '@models/configurations.model';
+import { formatNip, isValidPolishNip } from '@models/nip.util';
 import { applySectionExecutionForYear } from '@models/section-execution.util';
 import { SectionSubAccount } from '@models/subledgers.model';
 import { formatFinanceAmount, formatLocaleNumber } from '../../../../utils/number-utils';
@@ -37,9 +38,12 @@ export interface CurrentBankBalances {
   bankEur: number;
   bankEurInPln: number;
   termDepositsPln: number;
+  cashDeskPln: number;
   totalFunds: number;
   sectionReservesPln?: number;
   sectionReservesOpeningPln?: number;
+  operatingSurplusOpeningPln?: number;
+  operatingSurplusCurrentPln?: number;
   lastBookingDate?: string | null;
   eurExchangeRate?: number;
   eurExchangeDate?: string;
@@ -203,7 +207,7 @@ export function computeSectionReservesBalance(
       return !d || d <= cutoff;
     });
     const filteredDelegations = (options?.delegations || []).filter((del: any) => {
-      const d = (del.receivedDate || del.startDate || '').substring(0, 10);
+      const d = (del.receivedDate || '').substring(0, 10);
       return !d || d <= cutoff;
     });
 
@@ -249,6 +253,7 @@ export function computeCurrentBankBalances(
   const eurRate = currentEurRate?.rate || op.eurExchangeRate || 1;
   const eurDate = currentEurRate?.date || op.eurExchangeDate || '';
   const startDeposits = op.termDepositsPln || op.termDepositsStartingBalance || 0;
+  const startCashDesk = Number(op.cashDeskPln) || 0;
 
   let txList = Array.isArray(txs) ? [...txs] : [];
 
@@ -259,7 +264,10 @@ export function computeCurrentBankBalances(
     });
   }
 
-  const sortedTxs = txList.sort((a, b) => {
+  const bankTxList = txList.filter((t) => !isCashTransactionRecord(t));
+  const cashTxList = txList.filter((t) => isCashTransactionRecord(t));
+
+  const sortedTxs = bankTxList.sort((a, b) => {
     const dateA = a.bookingDate || a.operationDate || '';
     const dateB = b.bookingDate || b.operationDate || '';
     const dateCmp = dateA.localeCompare(dateB);
@@ -324,7 +332,30 @@ export function computeCurrentBankBalances(
     currentTermDeposits = Math.round(currentTermDeposits * 100) / 100;
   }
 
-  const totalFunds = Math.round((currentBankPln + currentBankEurInPln + currentTermDeposits) * 100) / 100;
+  const cashSum = cashTxList.reduce((acc, t) => acc + (Number(t.amount) || 0), 0);
+  const currentCashDeskPln = Math.round((startCashDesk + cashSum) * 100) / 100;
+
+  const totalFunds = Math.round(
+    (currentBankPln + currentBankEurInPln + currentTermDeposits + currentCashDeskPln) * 100
+  ) / 100;
+
+  const resolvedSectionReservesCurrent =
+    sectionReservesPln !== undefined
+      ? Math.round(sectionReservesPln * 100) / 100
+      : (op.sectionReservesStartingBalance ?? 0);
+  const resolvedSectionReservesOpening =
+    sectionReservesOpeningPln !== undefined
+      ? Math.round(sectionReservesOpeningPln * 100) / 100
+      : (op.sectionReservesStartingBalance ?? 0);
+
+  const openingTotal =
+    Math.round(
+      (startPln + (op.bankEurInPln || Math.round(startEur * (op.eurExchangeRate || eurRate) * 100) / 100) + startDeposits + startCashDesk) * 100
+    ) / 100;
+  const operatingSurplusOpeningPln =
+    Math.round((openingTotal - resolvedSectionReservesOpening) * 100) / 100;
+  const operatingSurplusCurrentPln =
+    Math.round((totalFunds - resolvedSectionReservesCurrent) * 100) / 100;
 
   let lastBookingDate: string | null = null;
   if (sortedTxs.length > 0) {
@@ -337,19 +368,20 @@ export function computeCurrentBankBalances(
     bankEur: currentBankEur,
     bankEurInPln: currentBankEurInPln,
     termDepositsPln: currentTermDeposits,
+    cashDeskPln: currentCashDeskPln,
     totalFunds,
-    sectionReservesPln:
-      sectionReservesPln !== undefined
-        ? Math.round(sectionReservesPln * 100) / 100
-        : (op.sectionReservesStartingBalance ?? 0),
-    sectionReservesOpeningPln:
-      sectionReservesOpeningPln !== undefined
-        ? Math.round(sectionReservesOpeningPln * 100) / 100
-        : (op.sectionReservesStartingBalance ?? 0),
+    sectionReservesPln: resolvedSectionReservesCurrent,
+    sectionReservesOpeningPln: resolvedSectionReservesOpening,
+    operatingSurplusOpeningPln,
+    operatingSurplusCurrentPln,
     lastBookingDate,
     eurExchangeRate: eurRate,
     eurExchangeDate: eurDate
   };
+}
+
+function isCashTransactionRecord(t: any): boolean {
+  return Boolean(t && (t.accountType === 'CASH' || t.source === 'CASH_DESK'));
 }
 
 /**
@@ -772,8 +804,8 @@ export function generateBudgetCsvContent(
   const modeSuffixPl = isGross ? '(kwoty brutto)' : '(kwoty netto)';
   const modeSuffixEn = isGross ? '(gross amounts)' : '(net amounts)';
 
-  const orgPl = budgetOrgName?.pl?.trim() || 'ESN Polska';
-  const orgEn = budgetOrgName?.en?.trim() || 'ESN Poland';
+  const orgPl = budgetOrgName?.pl?.trim() || defaultExportOrganisationName?.pl || 'ESN Polska';
+  const orgEn = budgetOrgName?.en?.trim() || defaultExportOrganisationName?.en || 'ESN Poland';
 
   if (type === 'EXECUTION') {
     const docTitle = isEn
@@ -952,8 +984,18 @@ export function generateBudgetCsvContent(
       const csvRateLbl = isEn ? 'rate NBP' : isBoth ? 'kurs / rate NBP' : 'kurs NBP';
       const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
       const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
-      const csvReservesLbl = isEn ? 'Section sub-account reserves' : isBoth ? 'Środki na subkonta sekcji / Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji';
-      const csvReservesNote = isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego';
+      const csvCashLbl = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
+      const csvReservesLbl = isEn ? 'Funds reserved for section sub-accounts' : isBoth ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts' : 'Środki zarezerwowane na subkonta sekcji';
+      const csvSurplusLbl = isEn ? 'Unrestricted operating surplus' : isBoth ? 'Wolna nadwyżka operacyjna / Unrestricted operating surplus' : 'Wolna nadwyżka operacyjna';
+      const csvReservesNote = isEn ? 'Included in total funds' : isBoth ? 'Ujęte w środkach łącznych / Included in total funds' : 'Ujęte w środkach łącznych';
+      const obReservesVal = actualCurrent.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0;
+      const cbReservesVal = actualCurrent.sectionReservesPln ?? 0;
+      const obCashVal = budget.openingBalances.cashDeskPln || 0;
+      const cbCashVal = actualCurrent.cashDeskPln || 0;
+      const obTotalVal = (budget.openingBalances.totalOpeningBalance || 0);
+      const cbTotalVal = (actualCurrent.totalFunds || 0);
+      const obSurplusVal = Math.round((obTotalVal - obReservesVal) * 100) / 100;
+      const cbSurplusVal = Math.round((cbTotalVal - cbReservesVal) * 100) / 100;
       lines.push('');
       const obTitle = isEn ? 'OPENING BALANCE' : isBoth ? 'BILANS OTWARCIA / OPENING BALANCE' : 'BILANS OTWARCIA';
       const cbColHeader = isEn ? `As of ${dateStr}` : isBoth ? `Stan na ${dateStr} / As of ${dateStr}` : `Stan na ${dateStr}`;
@@ -980,8 +1022,10 @@ export function generateBudgetCsvContent(
         escapeCsv(eurNotes)
       ].join(delim));
       lines.push([escapeCsv(csvDepositsLbl), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), formatNumber(actualCurrent.termDepositsPln || 0), '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Total funds' : isBoth ? 'Łączne środki / Total funds' : 'Łączne środki'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), formatNumber(actualCurrent.totalFunds || 0), '', '', ''].join(delim));
-      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(actualCurrent.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0), formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', escapeCsv(csvReservesNote)].join(delim));
+      lines.push([escapeCsv(csvCashLbl), '', '', '', '', '', formatNumber(obCashVal), formatNumber(cbCashVal), '', '', ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Total funds' : isBoth ? 'Łączne środki / Total funds' : 'Łączne środki'), '', '', '', '', '', formatNumber(obTotalVal), formatNumber(cbTotalVal), '', '', ''].join(delim));
+      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(obReservesVal), formatNumber(cbReservesVal), '', '', escapeCsv(csvReservesNote)].join(delim));
+      lines.push([escapeCsv(csvSurplusLbl), '', '', '', '', '', formatNumber(obSurplusVal), formatNumber(cbSurplusVal), '', '', ''].join(delim));
     } else if (!includeOpeningBalance && (currentBalances || budget.openingBalances)) {
       const actualCurrent = currentBalances || computeCurrentBankBalances(budget);
       const csvNumLocale: 'pl' | 'en' = isEn ? 'en' : 'pl';
@@ -990,8 +1034,13 @@ export function generateBudgetCsvContent(
       const csvRateLbl = isEn ? 'rate NBP' : isBoth ? 'kurs / rate NBP' : 'kurs NBP';
       const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
       const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
-      const csvReservesLbl = isEn ? 'Section sub-account reserves' : isBoth ? 'Środki na subkonta sekcji / Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji';
-      const csvReservesNote = isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego';
+      const csvCashLbl = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
+      const csvReservesLbl = isEn ? 'Funds reserved for section sub-accounts' : isBoth ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts' : 'Środki zarezerwowane na subkonta sekcji';
+      const csvSurplusLbl = isEn ? 'Unrestricted operating surplus' : isBoth ? 'Wolna nadwyżka operacyjna / Unrestricted operating surplus' : 'Wolna nadwyżka operacyjna';
+      const csvReservesNote = isEn ? 'Included in total funds' : isBoth ? 'Ujęte w środkach łącznych / Included in total funds' : 'Ujęte w środkach łącznych';
+      const cbReservesVal = actualCurrent.sectionReservesPln ?? 0;
+      const cbTotalVal = actualCurrent.totalFunds || 0;
+      const cbSurplusVal = Math.round((cbTotalVal - cbReservesVal) * 100) / 100;
       lines.push('');
       const cbColHeader = isEn ? `As of ${dateStr}` : isBoth ? `Stan na ${dateStr} / As of ${dateStr}` : `Stan na ${dateStr}`;
       lines.push([escapeCsv(cbColHeader), '', '', '', '', '', escapeCsv(cbColHeader), '', '', '', ''].join(delim));
@@ -1007,8 +1056,10 @@ export function generateBudgetCsvContent(
         escapeCsv(cbEurDetails)
       ].join(delim));
       lines.push([escapeCsv(csvDepositsLbl), '', '', '', '', '', formatNumber(actualCurrent.termDepositsPln || 0), '', '', '', ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Total Current Cash Assets' : isBoth ? 'Łączny obecny stan środków / Total Current Cash Assets' : 'Łączny obecny stan środków'), '', '', '', '', '', formatNumber(actualCurrent.totalFunds || 0), '', '', '', ''].join(delim));
-      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(actualCurrent.sectionReservesPln ?? 0), '', '', '', escapeCsv(csvReservesNote)].join(delim));
+      lines.push([escapeCsv(csvCashLbl), '', '', '', '', '', formatNumber(actualCurrent.cashDeskPln || 0), '', '', '', ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Total Current Cash Assets' : isBoth ? 'Łączny obecny stan środków / Total Current Cash Assets' : 'Łączny obecny stan środków'), '', '', '', '', '', formatNumber(cbTotalVal), '', '', '', ''].join(delim));
+      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(cbReservesVal), '', '', '', escapeCsv(csvReservesNote)].join(delim));
+      lines.push([escapeCsv(csvSurplusLbl), '', '', '', '', '', formatNumber(cbSurplusVal), '', '', '', ''].join(delim));
     }
 
     const filename = isEn ? `budget_execution_${yr}_${rawDateStr}.csv` : `budzet_wykonanie_${yr}_${rawDateStr}.csv`;
@@ -1398,8 +1449,13 @@ export function generateBudgetCsvContent(
       const csvRateLbl = isEn ? 'rate NBP' : isBoth ? 'kurs / rate NBP' : 'kurs NBP';
       const csvAsOfConn = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
       const csvDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
-      const csvReservesLbl = isEn ? 'Section sub-account reserves' : isBoth ? 'Środki na subkonta sekcji / Section sub-account reserves' : 'Środki zarezerwowane na subkonta sekcji';
-      const csvReservesNote = isEn ? 'Included in bank account balance' : isBoth ? 'Ujęte w stanie konta bankowego / Included in bank balance' : 'Ujęte w stanie konta bankowego';
+      const csvCashLbl = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
+      const csvReservesLbl = isEn ? 'Funds reserved for section sub-accounts' : isBoth ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts' : 'Środki zarezerwowane na subkonta sekcji';
+      const csvSurplusLbl = isEn ? 'Unrestricted operating surplus' : isBoth ? 'Wolna nadwyżka operacyjna / Unrestricted operating surplus' : 'Wolna nadwyżka operacyjna';
+      const csvReservesNote = isEn ? 'Included in total funds' : isBoth ? 'Ujęte w środkach łącznych / Included in total funds' : 'Ujęte w środkach łącznych';
+      const obReservesVal = currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0;
+      const obTotalVal = budget.openingBalances.totalOpeningBalance || 0;
+      const obSurplusVal = Math.round((obTotalVal - obReservesVal) * 100) / 100;
       lines.push('');
       const obTitle = isEn ? 'OPENING BALANCE' : isBoth ? 'BILANS OTWARCIA / OPENING BALANCE' : 'BILANS OTWARCIA';
       const obColHeader = isEn ? 'Opening balance' : isBoth ? 'Bilans otwarcia / Opening' : 'Bilans otwarcia';
@@ -1415,8 +1471,10 @@ export function generateBudgetCsvContent(
         escapeCsv(obEurDetails)
       ].join(delim));
       lines.push([escapeCsv(csvDepositsLbl), '', '', '', '', '', formatNumber(budget.openingBalances.termDepositsStartingBalance || 0), ''].join(delim));
-      lines.push([escapeCsv(isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia'), '', '', '', '', '', formatNumber(budget.openingBalances.totalOpeningBalance || 0), ''].join(delim));
-      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0), escapeCsv(csvReservesNote)].join(delim));
+      lines.push([escapeCsv(csvCashLbl), '', '', '', '', '', formatNumber(budget.openingBalances.cashDeskPln || 0), ''].join(delim));
+      lines.push([escapeCsv(isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia'), '', '', '', '', '', formatNumber(obTotalVal), ''].join(delim));
+      lines.push([escapeCsv(csvReservesLbl), '', '', '', '', '', formatNumber(obReservesVal), escapeCsv(csvReservesNote)].join(delim));
+      lines.push([escapeCsv(csvSurplusLbl), '', '', '', '', '', formatNumber(obSurplusVal), ''].join(delim));
     }
 
     const filename = isEn ? `budget_plan_${yr}.csv` : `budzet_plan_${yr}.csv`;
@@ -1449,6 +1507,8 @@ export function escapeCssString(raw: string): string {
   return String(raw || '')
     .replace(/\\/g, '\\\\')
     .replace(/"/g, '\\"')
+    .replace(/</g, '\\00003c')
+    .replace(/>/g, '\\00003e')
     .replace(/[\r\n]+/g, ' ');
 }
 
@@ -1522,7 +1582,15 @@ export const ESN_PDF_PAGE_MARGIN = '12mm 12mm 22mm 12mm';
  * placed above the document title and localized page numbering (`@bottom-left`: `82.5%`,
  * `@bottom-right`: `17.5%`).
  */
-export function buildPagedFooterMarginCss(footerTitle: string, lang: BudgetExportLanguage): string {
+export function buildPagedFooterMarginCss(
+  footerTitle: string,
+  lang: BudgetExportLanguage,
+  footerMode?: ExportPdfFooterMode
+): string {
+  const effectiveFooterMode = footerMode || defaultExportPdfFooterMode;
+  if (effectiveFooterMode === 'ORGANISATION_NAME') {
+    return '';
+  }
   const safeFooterTitle = escapeCssString(footerTitle);
   const pageCounterCss =
     lang === 'en'
@@ -1536,6 +1604,9 @@ export function buildPagedFooterMarginCss(footerTitle: string, lang: BudgetExpor
         content: "${safeFooterTitle}";
         width: 82.5%;
         text-align: left;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
         font-family: ${POPPINS_EXPORT_FONT_FAMILY};
         font-size: 8px;
         line-height: 1.35;
@@ -1797,16 +1868,170 @@ ${buildScreenFooterBarCss()}
     }`;
 }
 
+export interface ExportOrganisationName {
+  en?: string;
+  pl?: string;
+}
+
+let defaultExportOrganisationName: ExportOrganisationName | undefined;
+let defaultAppOrganisationName: ExportOrganisationName | undefined;
+let defaultExportOrganisationNip: string = '';
+let defaultExportPdfFooterMode: ExportPdfFooterMode = 'PAGE_NUMBERS';
+let defaultExportFooterOrganisationName: ExportOrganisationName | undefined;
+
+/**
+ * Registers the configured short budget organisation name (PL/EN) for budget export titles.
+ */
+export function setDefaultExportOrganisationName(orgName?: ExportOrganisationName | null): void {
+  const en = orgName?.en?.trim();
+  const pl = orgName?.pl?.trim();
+  defaultExportOrganisationName = en || pl ? { en, pl } : undefined;
+}
+
+/**
+ * Registers the document export organisation name (PL/EN) from Configuration > Exports > Documents.
+ */
+export function setDefaultAppOrganisationName(orgName?: ExportOrganisationName | null): void {
+  if (!orgName) {
+    defaultAppOrganisationName = undefined;
+    return;
+  }
+  defaultAppOrganisationName = {
+    en: typeof orgName.en === 'string' ? orgName.en.trim() : '',
+    pl: typeof orgName.pl === 'string' ? orgName.pl.trim() : ''
+  };
+}
+
+/**
+ * Registers the document export NIP (normalized 10 digits or empty) from Configuration > Exports > Documents.
+ */
+export function setDefaultExportOrganisationNip(nip?: string | null): void {
+  defaultExportOrganisationNip = String(nip || '').trim();
+}
+
+/**
+ * Registers the global right PDF footer display mode ('PAGE_NUMBERS' | 'ORGANISATION_NAME').
+ */
+export function setDefaultExportPdfFooterMode(mode?: ExportPdfFooterMode | null): void {
+  defaultExportPdfFooterMode = mode === 'ORGANISATION_NAME' ? 'ORGANISATION_NAME' : 'PAGE_NUMBERS';
+}
+
+/**
+ * Registers the optional right PDF footer organisation label (PL/EN).
+ */
+export function setDefaultExportFooterOrganisationName(orgName?: ExportOrganisationName | null): void {
+  if (!orgName) {
+    defaultExportFooterOrganisationName = undefined;
+    return;
+  }
+  defaultExportFooterOrganisationName = {
+    en: typeof orgName.en === 'string' ? orgName.en.trim() : '',
+    pl: typeof orgName.pl === 'string' ? orgName.pl.trim() : ''
+  };
+}
+
+/**
+ * Resolves the localized budget organisation label from explicit input, runtime configuration, or default fallback.
+ */
+export function resolveExportOrganisationLabel(
+  lang: BudgetExportLanguage,
+  orgName?: ExportOrganisationName | null
+): string {
+  const pl = orgName?.pl?.trim() || defaultExportOrganisationName?.pl || 'ESN Polska';
+  const en = orgName?.en?.trim() || defaultExportOrganisationName?.en || 'ESN Poland';
+  if (lang === 'en') return en;
+  if (lang === 'both') return pl === en ? pl : `${pl} / ${en}`;
+  return pl;
+}
+
+/**
+ * Strictly resolves the optional right PDF footer organisation label (returns `''` when cleared).
+ */
+export function resolveStrictFooterOrganisationLabel(
+  lang: BudgetExportLanguage,
+  orgName?: ExportOrganisationName | null
+): string {
+  const src = orgName !== undefined ? orgName : defaultExportFooterOrganisationName;
+  const pl = typeof src?.pl === 'string' ? src.pl.trim() : '';
+  const en = typeof src?.en === 'string' ? src.en.trim() : '';
+  if (lang === 'en') return en;
+  if (lang === 'both') {
+    if (pl && en) return pl === en ? pl : `${pl} / ${en}`;
+    return pl || en;
+  }
+  return pl;
+}
+
+/**
+ * Strictly resolves the document export organisation label with formatted NIP:
+ * `Organisation Name (NIP: XXX-XXX-XX-XX)`. Returns `''` when required name or valid NIP is missing
+ * (no cross-language or AppOrganisation fallback).
+ */
+export function resolveDocumentExportOrganisationLabel(
+  lang: BudgetExportLanguage,
+  orgName?: ExportOrganisationName | null,
+  orgNip?: string | null
+): string {
+  const src = orgName !== undefined ? orgName : defaultAppOrganisationName;
+  const rawNip = orgNip !== undefined ? orgNip : defaultExportOrganisationNip;
+  const cleanNip = String(rawNip || '').trim();
+  if (!cleanNip || !isValidPolishNip(cleanNip)) {
+    return '';
+  }
+  const nipSuffix = `(NIP: ${formatNip(cleanNip)})`;
+  const pl = typeof src?.pl === 'string' ? src.pl.trim() : '';
+  const en = typeof src?.en === 'string' ? src.en.trim() : '';
+  if (lang === 'en') return en ? `${en} ${nipSuffix}` : '';
+  if (lang === 'both') {
+    if (!pl || !en) return '';
+    const joined = pl === en ? pl : `${pl} / ${en}`;
+    return `${joined} ${nipSuffix}`;
+  }
+  return pl ? `${pl} ${nipSuffix}` : '';
+}
+
+/**
+ * Resolves document export organisation name + formatted NIP using strict configuration semantics.
+ */
+export function resolveAppOrganisationLabel(
+  lang: BudgetExportLanguage,
+  orgName?: ExportOrganisationName | null,
+  orgNip?: string | null
+): string {
+  return resolveDocumentExportOrganisationLabel(lang, orgName, orgNip);
+}
+
 /**
  * Shared floating print toolbar HTML/CSS/script shown only on screen (hidden in `@media print`).
  */
-export function buildPrintToolbarHtml(lang: BudgetExportLanguage): string {
+export function buildPrintToolbarHtml(
+  lang: BudgetExportLanguage,
+  footerTitle?: string,
+  footerOrgName?: ExportOrganisationName | null,
+  footerMode?: ExportPdfFooterMode
+): string {
   const isEn = lang === 'en';
   const isBoth = lang === 'both';
   const printLabel = isEn ? 'Print / Save as PDF' : isBoth ? 'Drukuj / Print PDF' : 'Drukuj / Zapisz jako PDF';
   const closeLabel = isEn ? 'Close tab' : isBoth ? 'Zamknij / Close' : 'Zamknij kartę';
+  const safeFooterTitleHtml = escapeHtml(footerTitle || '');
+  const effectiveFooterMode = footerMode || defaultExportPdfFooterMode;
+  const forceOrgFooter = effectiveFooterMode === 'ORGANISATION_NAME';
+  const footerRightLabel = resolveStrictFooterOrganisationLabel(lang, footerOrgName);
 
   return `
+  <div class="fallback-print-footer" aria-hidden="true">
+    <svg class="fallback-footer-bar" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 4" preserveAspectRatio="none">
+      ${ESN_FOOTER_LEFT_WING_RECT}
+      ${ESN_FOOTER_COLOR_RECTS}
+      ${ESN_FOOTER_RIGHT_WING_FULL_RECT}
+    </svg>
+    <div class="fallback-footer-meta">
+      <span class="fallback-footer-title">${safeFooterTitleHtml}</span>
+      <span class="fallback-footer-right">${escapeHtml(footerRightLabel)}</span>
+    </div>
+  </div>
+
   <div class="no-print print-toolbar">
     <button type="button" class="btn-print" onclick="window.print()">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: -2px; margin-right: 6px;"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
@@ -1818,6 +2043,125 @@ export function buildPrintToolbarHtml(lang: BudgetExportLanguage): string {
   </div>
 
   <style>
+    .fallback-print-footer { display: none; }
+    .fallback-print-shell,
+    .fallback-print-shell > tbody,
+    .fallback-print-shell > tbody > tr,
+    .fallback-print-shell > tbody > tr > td {
+      display: block;
+      width: 100%;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      box-shadow: none;
+    }
+    .fallback-print-shell-foot { display: none; }
+    @media print {
+      html.fallback-print-footer-mode body {
+        padding: 0 !important;
+        margin: 0 !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell {
+        display: table !important;
+        width: 100% !important;
+        table-layout: fixed !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        border-collapse: collapse !important;
+        border-spacing: 0 !important;
+        background: transparent !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell > tbody {
+        display: table-row-group !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell > tbody > tr {
+        display: table-row !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell > tbody > tr > td.fallback-print-shell-cell {
+        display: table-cell !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        vertical-align: top !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell-foot {
+        display: table-footer-group !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell-foot > tr {
+        display: table-row !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-shell-spacer {
+        display: table-cell !important;
+        height: 12.5mm !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: 0 !important;
+        background: transparent !important;
+        font-size: 0 !important;
+        line-height: 0 !important;
+      }
+      html.fallback-print-footer-mode .fallback-print-footer {
+        display: block !important;
+        position: fixed !important;
+        bottom: 0 !important;
+        left: 0 !important;
+        right: 0 !important;
+        background: #ffffff !important;
+        padding-top: 2mm !important;
+        z-index: 9998 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+      }
+      .fallback-footer-bar {
+        display: block;
+        width: 100%;
+        height: 4px;
+        margin-bottom: 2.35mm;
+      }
+      .fallback-footer-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        font-size: 8px;
+        line-height: 1.35;
+        color: #737373;
+      }
+      .fallback-footer-title {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 82%;
+      }
+      .fallback-footer-right {
+        white-space: nowrap;
+      }
+    }
     .print-toolbar {
       position: fixed;
       bottom: 20px;
@@ -1850,6 +2194,64 @@ export function buildPrintToolbarHtml(lang: BudgetExportLanguage): string {
   </style>
 
   <script>
+    (function() {
+      var forceOrgFooter = ${forceOrgFooter ? 'true' : 'false'};
+      var ua = navigator.userAgent || '';
+      var m = new RegExp('(?:Chrome|Chromium|Edg|OPR)/([0-9]+)').exec(ua);
+      var ver = m ? parseInt(m[1], 10) || 0 : 0;
+      var isChromiumSupported = Boolean(m) && ver >= 131 && ua.indexOf('Edge/') === -1;
+      if (forceOrgFooter || !isChromiumSupported) {
+        document.documentElement.classList.add('fallback-print-footer-mode');
+        if (document.head) {
+          var pageStyle = document.createElement('style');
+          pageStyle.textContent = '@page { margin-bottom: 10mm !important; }';
+          document.head.appendChild(pageStyle);
+        }
+        var body = document.body;
+        if (body && !body.querySelector('.fallback-print-shell')) {
+          var shell = document.createElement('table');
+          shell.className = 'fallback-print-shell';
+          var tbody = document.createElement('tbody');
+          var bodyRow = document.createElement('tr');
+          var cell = document.createElement('td');
+          cell.className = 'fallback-print-shell-cell';
+          bodyRow.appendChild(cell);
+          tbody.appendChild(bodyRow);
+          shell.appendChild(tbody);
+
+          var tfoot = document.createElement('tfoot');
+          tfoot.className = 'fallback-print-shell-foot';
+          var footRow = document.createElement('tr');
+          var spacer = document.createElement('td');
+          spacer.className = 'fallback-print-shell-spacer';
+          footRow.appendChild(spacer);
+          tfoot.appendChild(footRow);
+          shell.appendChild(tfoot);
+
+          var children = Array.prototype.slice.call(body.childNodes);
+          body.insertBefore(shell, body.firstChild);
+          for (var i = 0; i < children.length; i++) {
+            var node = children[i];
+            if (!node || node === shell || node.nodeType !== 1) continue;
+            var tag = node.tagName;
+            if (tag === 'SCRIPT' || tag === 'STYLE') continue;
+            if (
+              node.classList &&
+              (node.classList.contains('fallback-print-footer') ||
+                node.classList.contains('print-toolbar') ||
+                node.classList.contains('rainbow-footer'))
+            ) {
+              continue;
+            }
+            cell.appendChild(node);
+          }
+        }
+      }
+      var titleEl = document.querySelector('.fallback-footer-title');
+      if (titleEl && !titleEl.textContent) {
+        titleEl.textContent = document.title || '';
+      }
+    })();
     window.addEventListener('load', function() {
       var triggerPrint = function() {
         try { window.print(); } catch (e) {}
@@ -1895,7 +2297,9 @@ export function generateBudgetHtmlReport(
   const isBoth = lang === 'both';
   const isExecution = (type === 'EXECUTION');
   const headerLabel = formatBudgetHeaderLabel(budget, lang, dateFormat);
-  const headerLabelHtml = headerLabel.isResolution ? headerLabel.text : `<strong>${headerLabel.text}</strong>`;
+  const headerLabelHtml = headerLabel.isResolution
+    ? escapeHtml(headerLabel.text)
+    : `<strong>${escapeHtml(headerLabel.text)}</strong>`;
 
   let title = '';
   let subtitle = '';
@@ -1905,8 +2309,8 @@ export function generateBudgetHtmlReport(
   const modeSuffixPl = isGross ? '(kwoty brutto)' : '(kwoty netto)';
   const modeSuffixEn = isGross ? '(gross amounts)' : '(net amounts)';
 
-  const orgPl = budgetOrgName?.pl?.trim() || 'ESN Polska';
-  const orgEn = budgetOrgName?.en?.trim() || 'ESN Poland';
+  const orgPl = budgetOrgName?.pl?.trim() || defaultExportOrganisationName?.pl || 'ESN Polska';
+  const orgEn = budgetOrgName?.en?.trim() || defaultExportOrganisationName?.en || 'ESN Poland';
 
   if (isExecution) {
     title = isEn
@@ -1915,7 +2319,7 @@ export function generateBudgetHtmlReport(
       ? `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl} / ${orgEn} Budget Execution ${yr} ${modeSuffixEn}`
       : `Wykonanie budżetu ${orgPl} ${yr} ${modeSuffixPl}`;
 
-    const dateLabel = isEn ? `As of: <strong>${dateStr}</strong>` : isBoth ? `Stan na dzień / As of: <strong>${dateStr}</strong>` : `Stan na dzień: <strong>${dateStr}</strong>`;
+    const dateLabel = isEn ? `As of: <strong>${escapeHtml(dateStr)}</strong>` : isBoth ? `Stan na dzień / As of: <strong>${escapeHtml(dateStr)}</strong>` : `Stan na dzień: <strong>${escapeHtml(dateStr)}</strong>`;
     subtitle = headerLabelHtml;
     subtitleMeta = dateLabel;
   } else {
@@ -2018,9 +2422,9 @@ export function generateBudgetHtmlReport(
           const indent = 8 + depth * 16;
           html += `
             <tr class="grp-header-row">
-              <td class="num-cell" style="font-weight: 700;">${nodeNum}</td>
+              <td class="num-cell" style="font-weight: 700;">${escapeHtml(nodeNum)}</td>
               <td colspan="6" style="padding-left: ${indent}px;">
-                <span style="font-weight: 600; color: #525252;">${getLangText(item.name, lang)}</span>
+                <span style="font-weight: 600; color: #525252;">${escapeHtml(getLangText(item.name, lang))}</span>
               </td>
             </tr>
             ${renderExecutionItems(item.items || [], depth + 1, nodeNum)}
@@ -2034,9 +2438,9 @@ export function generateBudgetHtmlReport(
           const lineDesc = getLangText(item.description, lang);
           html += `
             <tr>
-              <td class="num-cell" style="font-weight: 600;">${nodeNum}</td>
+              <td class="num-cell" style="font-weight: 600;">${escapeHtml(nodeNum)}</td>
               <td style="padding-left: ${indent}px;">
-                <div>${getLangText(item.name, lang)}</div>
+                <div>${escapeHtml(getLangText(item.name, lang))}</div>
               </td>
               <td style="text-align: right;">${formatPln(budgeted)}</td>
               <td style="text-align: right;">${formatPln(actual)}</td>
@@ -2074,9 +2478,9 @@ export function generateBudgetHtmlReport(
 
           let catHtml = `
             <tr class="cat-header-row">
-              <td class="num-cell" style="font-weight: 700;">${catNum}</td>
+              <td class="num-cell" style="font-weight: 700;">${escapeHtml(catNum)}</td>
               <td colspan="6">
-                <strong>${catName}</strong>
+                <strong>${escapeHtml(catName)}</strong>
               </td>
             </tr>
           `;
@@ -2137,7 +2541,7 @@ export function generateBudgetHtmlReport(
               <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetAct)}</td>
               <td style="text-align: right; font-weight: 700; color: ${catNetVar < 0 ? '#991b1b' : '#166534'};">${formatPlnWithSign(catNetVar)}</td>
               <td style="text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;">${catNetPct}</td>
-              <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
+              <td style="font-size: 9.5px; color: #525252;">${escapeHtml(catExplanation)}</td>
             </tr>
           `;
 
@@ -2227,7 +2631,7 @@ export function generateBudgetHtmlReport(
         <tr>
           <td class="num-cell" style="color: #737373; font-weight: 600;">${escapeHtml(entry.prevLine.number || '—')}</td>
           <td style="padding-left: ${indent}px;">
-            <span style="text-decoration: line-through; color: #737373;">${getLangText(entry.prevLine.name, lang)}</span>
+            <span style="text-decoration: line-through; color: #737373;">${escapeHtml(getLangText(entry.prevLine.name, lang))}</span>
             <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
           </td>
           <td style="text-align: right; color: #737373; text-decoration: line-through;">${formatPln(entry.prevPlanned)}</td>
@@ -2247,7 +2651,7 @@ export function generateBudgetHtmlReport(
         <tr class="grp-header-row">
           <td class="num-cell" style="color: #737373; font-weight: 700;">${escapeHtml(vGrp.number || '—')}</td>
           <td style="padding-left: ${indent}px;">
-            <span style="font-weight: 600; color: #737373; text-decoration: line-through;">${getLangText(vGrp.name, lang)}</span>
+            <span style="font-weight: 600; color: #737373; text-decoration: line-through;">${escapeHtml(getLangText(vGrp.name, lang))}</span>
             <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
           </td>
           <td style="text-align: right; color: #737373; text-decoration: line-through;">${formatPln(vGrp.prevPlanned)}</td>
@@ -2282,9 +2686,9 @@ export function generateBudgetHtmlReport(
           const colspan = hasPrevComp ? 6 : 3;
           html += `
             <tr class="grp-header-row">
-              <td class="num-cell" style="font-weight: 700;">${nodeNum}</td>
+              <td class="num-cell" style="font-weight: 700;">${escapeHtml(nodeNum)}</td>
               <td colspan="${colspan}" style="padding-left: ${indent}px;">
-                <span style="font-weight: 600; color: #525252;">${getLangText(item.name, lang)}</span>
+                <span style="font-weight: 600; color: #525252;">${escapeHtml(getLangText(item.name, lang))}</span>
               </td>
             </tr>
             ${renderPlanItems(item.items || [], depth + 1, isRevSec, nodeNum, item)}
@@ -2310,9 +2714,9 @@ export function generateBudgetHtmlReport(
 
               html += `
                 <tr>
-                  <td class="num-cell" style="font-weight: 600;">${nodeNum}</td>
+                  <td class="num-cell" style="font-weight: 600;">${escapeHtml(nodeNum)}</td>
                   <td style="padding-left: ${indent}px;">
-                    <div>${getLangText(item.name, lang)}</div>
+                    <div>${escapeHtml(getLangText(item.name, lang))}</div>
                   </td>
                   <td style="text-align: right; color: #525252;">${formatPln(prevAmount)}</td>
                   <td style="text-align: right; font-weight: 700; color: #1a1a1a;">${formatPln(budgeted)}</td>
@@ -2325,9 +2729,9 @@ export function generateBudgetHtmlReport(
               // Line did not exist in previous year
               html += `
                 <tr>
-                  <td class="num-cell" style="font-weight: 600;">${nodeNum}</td>
+                  <td class="num-cell" style="font-weight: 600;">${escapeHtml(nodeNum)}</td>
                   <td style="padding-left: ${indent}px;">
-                    <div>${getLangText(item.name, lang)}</div>
+                    <div>${escapeHtml(getLangText(item.name, lang))}</div>
                   </td>
                   <td style="text-align: right; color: #737373;">—</td>
                   <td style="text-align: right; font-weight: 700; color: #1a1a1a;">${formatPln(budgeted)}</td>
@@ -2340,9 +2744,9 @@ export function generateBudgetHtmlReport(
           } else {
             html += `
               <tr>
-                <td class="num-cell" style="font-weight: 600;">${nodeNum}</td>
+                <td class="num-cell" style="font-weight: 600;">${escapeHtml(nodeNum)}</td>
                 <td style="padding-left: ${indent}px;">
-                  <div>${getLangText(item.name, lang)}</div>
+                  <div>${escapeHtml(getLangText(item.name, lang))}</div>
                 </td>
                 <td style="text-align: right; font-weight: 600;">${formatPln(budgeted)}</td>
                 <td style="font-size: 10px; color: #525252;">${escapeHtml(lineDesc)}</td>
@@ -2386,9 +2790,9 @@ export function generateBudgetHtmlReport(
 
             let catHtml = `
               <tr class="cat-header-row">
-                <td class="num-cell" style="font-weight: 700;">${catNum}</td>
+                <td class="num-cell" style="font-weight: 700;">${escapeHtml(catNum)}</td>
                 <td colspan="6">
-                  <strong>${catName}</strong>
+                  <strong>${escapeHtml(catName)}</strong>
                 </td>
               </tr>
             `;
@@ -2465,7 +2869,7 @@ export function generateBudgetHtmlReport(
                 <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetPlan)}</td>
                 <td style="text-align: right; font-weight: 600; color: ${catNetDiff >= 0 ? '#166534' : '#991b1b'};">${formatPlnWithSign(catNetDiff)}</td>
                 <td style="text-align: right; font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap;">${catPrevNet !== 0 ? formatPercent(((catNetPlan - catPrevNet) / Math.abs(catPrevNet)) * 100, lang) : '—'}</td>
-                <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
+                <td style="font-size: 9.5px; color: #525252;">${escapeHtml(catExplanation)}</td>
               </tr>
             `;
 
@@ -2504,9 +2908,9 @@ export function generateBudgetHtmlReport(
             const netPct = vCat.pct !== null ? formatPercent(vCat.pct, lang) : '—';
             return `
               <tr class="cat-header-row">
-                <td class="num-cell" style="font-weight: 700; color: #737373; text-decoration: line-through;">${catNum}</td>
+                <td class="num-cell" style="font-weight: 700; color: #737373; text-decoration: line-through;">${escapeHtml(catNum)}</td>
                 <td colspan="6">
-                  <strong style="text-decoration: line-through; color: #737373;">${catName}</strong>
+                  <strong style="text-decoration: line-through; color: #737373;">${escapeHtml(catName)}</strong>
                   <span class="change-tag tag-removed">${removedBadgeHtmlLabel}</span>
                 </td>
               </tr>
@@ -2587,9 +2991,9 @@ export function generateBudgetHtmlReport(
 
             let catHtml = `
               <tr class="cat-header-row">
-                <td class="num-cell" style="font-weight: 700;">${catNum}</td>
+                <td class="num-cell" style="font-weight: 700;">${escapeHtml(catNum)}</td>
                 <td colspan="3">
-                  <strong>${catName}</strong>
+                  <strong>${escapeHtml(catName)}</strong>
                 </td>
               </tr>
             `;
@@ -2635,7 +3039,7 @@ export function generateBudgetHtmlReport(
                   ${resultLabel}
                 </td>
                 <td style="text-align: right; font-weight: 700;">${formatPlnWithSign(catNetPlan)}</td>
-                <td style="font-size: 9.5px; color: #525252;">${catExplanation || ''}</td>
+                <td style="font-size: 9.5px; color: #525252;">${escapeHtml(catExplanation)}</td>
               </tr>
             `;
 
@@ -2671,11 +3075,17 @@ export function generateBudgetHtmlReport(
   const balRateLbl = isEn ? 'NBP rate' : isBoth ? 'kurs / rate NBP' : 'kurs NBP';
   const balAsOfConnector = isEn ? ' as of ' : isBoth ? ' z dn. / as of ' : ' z dn. ';
   const balDepositsLbl = isEn ? 'Term deposits' : isBoth ? 'Lokaty terminowe / Term deposits' : 'Lokaty terminowe';
+  const balCashDeskLbl = isEn ? 'Cash desk (PLN)' : isBoth ? 'Kasa gotówkowa (PLN) / Cash desk (PLN)' : 'Kasa gotówkowa (PLN)';
   const balReservesLbl = isEn
-    ? 'Section sub-account reserves (included in bank balance)'
+    ? 'Funds reserved for section sub-accounts'
     : isBoth
-    ? 'Środki na subkonta sekcji / Section sub-account reserves'
-    : 'Środki zarezerwowane na subkonta sekcji (ujęte w stanie konta bankowego)';
+    ? 'Środki zarezerwowane na subkonta sekcji / Funds reserved for section sub-accounts'
+    : 'Środki zarezerwowane na subkonta sekcji';
+  const balSurplusLbl = isEn
+    ? 'Unrestricted operating surplus'
+    : isBoth
+    ? 'Wolna nadwyżka operacyjna / Unrestricted operating surplus'
+    : 'Wolna nadwyżka operacyjna';
   const balTotalObLbl = isEn ? 'Total Opening Balance' : isBoth ? 'Łączny bilans otwarcia / Total Opening Balance' : 'Łączny bilans otwarcia';
   const balTotalCbLbl = isEn ? 'Total Current Cash Assets' : isBoth ? 'Łączny obecny stan środków / Total Current Cash Assets' : 'Łączny obecny stan środków';
   const hasOpeningBlock = includeOpeningBalance && !!budget.openingBalances;
@@ -2685,6 +3095,12 @@ export function generateBudgetHtmlReport(
       : isBoth
       ? 'Bilans otwarcia / Opening Balance'
       : 'Bilans otwarcia';
+    const obReservesPdfVal = currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances?.sectionReservesStartingBalance ?? 0;
+    const obTotalPdfVal = budget.openingBalances?.totalOpeningBalance ?? 0;
+    const obSurplusPdfVal = Math.round((obTotalPdfVal - obReservesPdfVal) * 100) / 100;
+    const cbReservesPdfVal = actualCurrent.sectionReservesPln ?? 0;
+    const cbTotalPdfVal = actualCurrent.totalFunds ?? 0;
+    const cbSurplusPdfVal = Math.round((cbTotalPdfVal - cbReservesPdfVal) * 100) / 100;
 
     const openingTableHtml = hasOpeningBlock ? `
       <table class="summary-table" style="margin-bottom: 16px;">
@@ -2703,8 +3119,10 @@ export function generateBudgetHtmlReport(
             <td style="text-align: right; font-weight: 500; vertical-align: top;">${formatPln(budget.openingBalances.bankEurInPln)}</td>
           </tr>
           <tr><td>${balDepositsLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.termDepositsStartingBalance)}</td></tr>
-          <tr class="summary-table-total"><td>${balTotalObLbl}</td><td style="text-align: right;">${formatPln(budget.openingBalances.totalOpeningBalance)}</td></tr>
-          <tr style="color: #525252; font-size: 10px;"><td>${balReservesLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(currentBalances?.sectionReservesOpeningPln ?? budget.openingBalances.sectionReservesStartingBalance ?? 0)}</td></tr>
+          <tr><td>${balCashDeskLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(budget.openingBalances.cashDeskPln || 0)}</td></tr>
+          <tr class="summary-table-total"><td>${balTotalObLbl}</td><td style="text-align: right;">${formatPln(obTotalPdfVal)}</td></tr>
+          <tr style="color: #525252; font-size: 10px;"><td>${balReservesLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(obReservesPdfVal)}</td></tr>
+          <tr style="color: #1a1a1a; font-size: 10.5px; font-weight: 600;"><td>${balSurplusLbl}</td><td style="text-align: right;">${formatPln(obSurplusPdfVal)}</td></tr>
         </tbody>
       </table>
     ` : '';
@@ -2735,8 +3153,10 @@ export function generateBudgetHtmlReport(
                   <td style="text-align: right; font-weight: 500; vertical-align: top;">${formatPln(actualCurrent.bankEurInPln)}</td>
                 </tr>
                 <tr><td>${balDepositsLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.termDepositsPln)}</td></tr>
-                <tr class="summary-table-total"><td>${balTotalCbLbl}</td><td style="text-align: right;">${formatPln(actualCurrent.totalFunds)}</td></tr>
-                <tr style="color: #525252; font-size: 10px;"><td>${balReservesLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.sectionReservesPln ?? 0)}</td></tr>
+                <tr><td>${balCashDeskLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(actualCurrent.cashDeskPln || 0)}</td></tr>
+                <tr class="summary-table-total"><td>${balTotalCbLbl}</td><td style="text-align: right;">${formatPln(cbTotalPdfVal)}</td></tr>
+                <tr style="color: #525252; font-size: 10px;"><td>${balReservesLbl}</td><td style="text-align: right; font-weight: 500;">${formatPln(cbReservesPdfVal)}</td></tr>
+                <tr style="color: #1a1a1a; font-size: 10.5px; font-weight: 600;"><td>${balSurplusLbl}</td><td style="text-align: right;">${formatPln(cbSurplusPdfVal)}</td></tr>
               </tbody>
             </table>
           </div>
@@ -2844,7 +3264,7 @@ ${buildBudgetReportSharedCss(title, lang)}
   ${unbudgetedHtml}
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(lang)}
+${buildPrintToolbarHtml(lang, title)}
 </body>
 </html>`;
 }
@@ -3084,8 +3504,8 @@ export function generateAmendmentDraftHtmlReport(
   const dateStr = formatDateOption(rawDateStr, dateFormat);
   const logoUrl = options?.logoUrl;
 
-  const orgPl = options?.organisationNamePl || 'ESN Polska';
-  const orgEn = options?.organisationNameEn || 'ESN Poland';
+  const orgPl = options?.organisationNamePl?.trim() || defaultExportOrganisationName?.pl || 'ESN Polska';
+  const orgEn = options?.organisationNameEn?.trim() || defaultExportOrganisationName?.en || 'ESN Poland';
 
   const title = isEn
     ? `${orgEn} Proposed Budget Changes ${yr}`
@@ -3094,7 +3514,7 @@ export function generateAmendmentDraftHtmlReport(
     : `Projekt Zmian Budżetu ${orgPl} ${yr}`;
 
   const subtitle = options?.resolutionNumber?.trim()
-    ? formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat)
+    ? escapeHtml(formatResolutionString(options.resolutionNumber, rawDateStr, lang, dateFormat))
     : isEn
     ? '<strong>PROPOSED CHANGES</strong>'
     : isBoth
@@ -3103,10 +3523,10 @@ export function generateAmendmentDraftHtmlReport(
 
   const subtitleMeta = includeExecution
     ? (isEn
-        ? `As of: <strong>${dateStr}</strong>`
+        ? `As of: <strong>${escapeHtml(dateStr)}</strong>`
         : isBoth
-        ? `Stan na dzień / As of: <strong>${dateStr}</strong>`
-        : `Stan na dzień: <strong>${dateStr}</strong>`)
+        ? `Stan na dzień / As of: <strong>${escapeHtml(dateStr)}</strong>`
+        : `Stan na dzień: <strong>${escapeHtml(dateStr)}</strong>`)
     : '';
 
   const numberDisplayFormat = options?.numberFormatMode || 'STANDARD';
@@ -3127,16 +3547,6 @@ export function generateAmendmentDraftHtmlReport(
       forceSign: true,
       locale: isEn ? 'en' : 'pl'
     });
-  };
-
-  const escapeHtml = (str?: string): string => {
-    if (!str) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
   };
 
   const typeRev = isEn ? 'REVENUES' : isBoth ? 'PRZYCHODY / REVENUES' : 'PRZYCHODY';
@@ -3387,7 +3797,7 @@ ${buildBudgetReportSharedCss(title, lang)}
   ` : ''}
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(lang)}
+${buildPrintToolbarHtml(lang, title)}
 </body>
 </html>`;
 }

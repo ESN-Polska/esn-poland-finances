@@ -3,7 +3,12 @@ import {
   DocumentRecord,
   filterDocumentRecords
 } from '../models/accounting-document.model';
+import { resolveGrantDocumentBaseAmount } from '../models/grant-execution.util';
 import { AppPermission, Configurations, FISCAL_YEAR_MAX, FISCAL_YEAR_MIN } from '../models/configurations.model';
+import {
+  assertNoSettledGrantLinksOnDelete,
+  validateAndPrepareEntityGrantAllocations
+} from '../services/grantBackendHelper';
 import { User } from '../models/user.model';
 import {
   syncDocumentRelations,
@@ -34,8 +39,10 @@ import {
 } from '../services/attachmentCleanup';
 import {
   assertFinancesWriteAccess,
+  canAccessFinancesSubtab,
   getAuthenticatedUser,
   getNormalizedHttpMethod,
+  hasFinancesViewAllAccess,
   hasFinancesWriteAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
@@ -82,17 +89,12 @@ class AccountingDocumentsRC extends ResourceController {
     const isReadMethod = httpMethod === 'GET';
 
     const canViewFullDocs =
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-      (isReadMethod && this.user.hasPermission(AppPermission.FINANCES.EXPORT)) ||
+      hasFinancesViewAllAccess(this.user) ||
+      canAccessFinancesSubtab(this.user, 'DOCUMENTS') ||
       this.user.hasPermission(AppPermission.FINANCES.BUDGET) ||
       this.user.hasPermission(AppPermission.FINANCES.LINKS) ||
       this.user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+      this.user.hasPermission(AppPermission.FINANCES.GRANTS) ||
       this.user.hasPermission(AppPermission.FINANCES.ADVANCES);
 
     const canViewSectionsOnly =
@@ -107,6 +109,7 @@ class AccountingDocumentsRC extends ResourceController {
 
     if (!isReadMethod) {
       assertFinancesWriteAccess(this.user, {
+        scope: 'DOCUMENTS',
         onStatusCode: status => {
           this.returnStatusCode = status;
         }
@@ -116,16 +119,28 @@ class AccountingDocumentsRC extends ResourceController {
 
   private hasFullDocumentView(): boolean {
     if (!this.user) return false;
-    return (
-      this.user.isAdministrator ||
-      this.user.isManager ||
-      this.user.isAuditor ||
-      this.user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      this.user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      this.user.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
-      this.user.hasPermission(AppPermission.FINANCES.EXPORT)
-    );
+    return hasFinancesViewAllAccess(this.user) || canAccessFinancesSubtab(this.user, 'DOCUMENTS');
+  }
+
+  private canViewDocumentRecord(doc: DocumentRecord): boolean {
+    if (this.hasFullDocumentView()) return true;
+    const user = this.user;
+    if (!user) return false;
+    if (
+      user.hasPermission(AppPermission.FINANCES.GRANTS) &&
+      doc.documentType === 'COST' &&
+      Array.isArray(doc.grantAllocations) &&
+      doc.grantAllocations.length > 0
+    ) {
+      return true;
+    }
+    const canViewRevenue =
+      user.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      user.hasPermission(AppPermission.FINANCES.LINKS) ||
+      user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+      user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+      user.hasPermission(AppPermission.FINANCES.SECTIONS);
+    return canViewRevenue && doc.documentType === 'REVENUE';
   }
 
   private async signDocumentAttachments(doc: DocumentRecord): Promise<DocumentRecord> {
@@ -198,20 +213,18 @@ class AccountingDocumentsRC extends ResourceController {
     }
 
     if (!fullView) {
-      records = records.filter((d) => d.documentType === 'REVENUE');
+      records = records.filter((d) => this.canViewDocumentRecord(d));
     }
 
-    const canExportFinances =
-      Boolean(
-        this.user?.isAdministrator ||
-          this.user?.isManager ||
-          this.user?.isAuditor ||
-          this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
-          this.user?.hasPermission(AppPermission.FINANCES.MANAGE) ||
-          this.user?.hasPermission(AppPermission.FINANCES.EXPORT)
-      );
+    const hasExportCapability = Boolean(
+      this.user?.isAdministrator ||
+        this.user?.isManager ||
+        this.user?.isAuditor ||
+        this.user?.hasPermission(AppPermission.FINANCES.PARENT) ||
+        this.user?.hasPermission(AppPermission.FINANCES.EXPORT)
+    );
 
-    if (exportAll && !canExportFinances) {
+    if (exportAll && !hasExportCapability) {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden - FINANCES.EXPORT permission required');
     }
@@ -274,7 +287,7 @@ class AccountingDocumentsRC extends ResourceController {
       throw new HandledError('Document not found');
     }
     const record = new DocumentRecord(doc);
-    if (!this.hasFullDocumentView() && record.documentType !== 'REVENUE') {
+    if (!this.canViewDocumentRecord(record)) {
       this.returnStatusCode = 403;
       throw new HandledError('Forbidden - insufficient finances permissions');
     }
@@ -765,6 +778,100 @@ class AccountingDocumentsRC extends ResourceController {
       doc.compensatedAmount = existingDoc.compensatedAmount || 0;
     }
 
+    const isActiveStatus = (st?: string) => st !== 'CANCELLED' && st !== 'DRAFT';
+    const prevAdvId = existingDoc?.paymentOrigin === 'ADVANCE'
+      ? String(existingDoc.linkedAdvanceId || existingDoc.advanceId || '').trim()
+      : '';
+    const nextAdvId = doc.paymentOrigin === 'ADVANCE'
+      ? String(doc.linkedAdvanceId || doc.advanceId || '').trim()
+      : '';
+
+    if (prevAdvId && prevAdvId !== nextAdvId) {
+      const prevAdvRaw = await ddb
+        .get({ TableName: DDB_TABLES.subledgers, Key: { id: prevAdvId } })
+        .catch(() => null);
+      if (prevAdvRaw?.year) {
+        assertYearOpenForMutation(this.configurations, Number(prevAdvRaw.year), (s) => {
+          this.returnStatusCode = s;
+        });
+      }
+    }
+
+    if (doc.paymentOrigin === 'ADVANCE') {
+      if (!nextAdvId) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Linked advance is required when payment origin is ADVANCE');
+      }
+      const advanceImpactChanged =
+        !existingDoc ||
+        prevAdvId !== nextAdvId ||
+        isActiveStatus(existingDoc.status) !== isActiveStatus(doc.status) ||
+        Math.abs((Number(existingDoc.linkedAdvanceAmount) || 0) - (Number(doc.linkedAdvanceAmount) || 0)) > 0.005 ||
+        Math.abs((Number(existingDoc.grossAmount) || 0) - (Number(doc.grossAmount) || 0)) > 0.005 ||
+        Math.abs((Number(existingDoc.netAmount) || 0) - (Number(doc.netAmount) || 0)) > 0.005 ||
+        (existingDoc.currency || 'PLN').toUpperCase() !== (doc.currency || 'PLN').toUpperCase() ||
+        Math.abs((Number(existingDoc.exchangeRate) || 0) - (Number(doc.exchangeRate) || 0)) > 1e-6;
+
+      if (advanceImpactChanged) {
+        const targetAdvRaw = await ddb
+          .get({ TableName: DDB_TABLES.subledgers, Key: { id: nextAdvId } })
+          .catch(() => null);
+        if (prevAdvId !== nextAdvId && (!targetAdvRaw || targetAdvRaw.subledgerType !== 'advances')) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Selected advance does not exist');
+        }
+        if (targetAdvRaw?.year) {
+          assertYearOpenForMutation(this.configurations, Number(targetAdvRaw.year), (s) => {
+            this.returnStatusCode = s;
+          });
+        }
+      }
+    }
+
+    const prevGrantBaseDate = existingDoc
+      ? String(existingDoc.saleDate || existingDoc.issuedOn || '').substring(0, 10)
+      : '';
+    const nextGrantBaseDate = String(doc.saleDate || doc.issuedOn || '').substring(0, 10);
+    const grantPrepared = await validateAndPrepareEntityGrantAllocations({
+      ddb,
+      tables: {
+        subledgers: DDB_TABLES.subledgers,
+        documents: DDB_TABLES.documents,
+        transactions: DDB_TABLES.transactions
+      },
+      prevAllocations: existingDoc?.grantAllocations || [],
+      nextAllocations: doc.grantAllocations || [],
+      prevStatusIsActive: existingDoc ? isActiveStatus(existingDoc.status) : isActiveStatus(doc.status),
+      nextStatusIsActive: isActiveStatus(doc.status),
+      isRevenueDocument: doc.documentType === 'REVENUE',
+      prevDocCurrency: existingDoc?.currency || doc.currency || 'PLN',
+      docCurrency: doc.currency || 'PLN',
+      prevDocEurExchangeRate: existingDoc?.exchangeRate,
+      prevDocEurExchangeDate: existingDoc?.exchangeDate,
+      docEurExchangeRate: doc.exchangeRate,
+      docEurExchangeDate: doc.exchangeDate,
+      prevGrantEurRate: existingDoc?.grantEurExchangeRate,
+      prevGrantEurDate: existingDoc?.grantEurExchangeDate,
+      prevManualGrantEurExchangeRate: existingDoc?.manualGrantEurExchangeRate,
+      currentGrantEurRate: doc.grantEurExchangeRate,
+      currentGrantEurDate: doc.grantEurExchangeDate,
+      manualGrantEurExchangeRate: doc.manualGrantEurExchangeRate,
+      nbpBaseDate: nextGrantBaseDate,
+      baseDateChanged: Boolean(existingDoc && prevGrantBaseDate && nextGrantBaseDate && prevGrantBaseDate !== nextGrantBaseDate),
+      getPrevBaseForGrant: existingDoc
+        ? (gr, fallbackMode) => resolveGrantDocumentBaseAmount(existingDoc, gr?.calculationMode || fallbackMode || 'GROSS')
+        : undefined,
+      getBaseForGrant: (gr, fallbackMode) =>
+        resolveGrantDocumentBaseAmount(doc, gr?.calculationMode || fallbackMode || 'GROSS'),
+      onStatusCode: (s) => {
+        this.returnStatusCode = s;
+      }
+    });
+    doc.grantAllocations = grantPrepared.grantAllocations;
+    doc.grantEurExchangeRate = grantPrepared.grantEurExchangeRate;
+    doc.grantEurExchangeDate = grantPrepared.grantEurExchangeDate;
+    doc.manualGrantEurExchangeRate = grantPrepared.manualGrantEurExchangeRate;
+
     const hasRelationChanges =
       JSON.stringify(existingDoc?.documentRelations || []) !== JSON.stringify(doc.documentRelations || []) ||
       Boolean(existingDoc?.correctionGroupId) ||
@@ -861,9 +968,34 @@ class AccountingDocumentsRC extends ResourceController {
 
     if (existing) {
       const existingRecord = new DocumentRecord(existing);
+      await assertNoSettledGrantLinksOnDelete(
+        ddb,
+        DDB_TABLES.subledgers,
+        existingRecord.grantAllocations,
+        (s) => {
+          this.returnStatusCode = s;
+        }
+      );
       if ((existingRecord.linkedCompensations || []).length > 0) {
         this.returnStatusCode = 400;
         throw new HandledError('Cannot delete document linked to active compensations. Edit or delete the compensation first.');
+      }
+      if (
+        existingRecord.status !== 'CANCELLED' &&
+        existingRecord.status !== 'DRAFT' &&
+        existingRecord.paymentOrigin === 'ADVANCE'
+      ) {
+        const advId = String(existingRecord.linkedAdvanceId || existingRecord.advanceId || '').trim();
+        if (advId) {
+          const advRaw = await ddb
+            .get({ TableName: DDB_TABLES.subledgers, Key: { id: advId } })
+            .catch(() => null);
+          if (advRaw?.year) {
+            assertYearOpenForMutation(this.configurations, Number(advRaw.year), (s) => {
+              this.returnStatusCode = s;
+            });
+          }
+        }
       }
       if ((existingRecord.documentRelations || []).length > 0) {
         try {

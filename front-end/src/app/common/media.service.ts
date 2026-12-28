@@ -9,7 +9,8 @@ export type AttachmentContextType =
   | 'subledger'
   | 'fiscal'
   | 'closed_year'
-  | 'assigned_context';
+  | 'assigned_context'
+  | 'transaction';
 
 export interface AttachmentSignContext {
   contextType?: AttachmentContextType;

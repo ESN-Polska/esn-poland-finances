@@ -7,16 +7,25 @@ import { FinancesStateService } from '../../../../services/finances-state.servic
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
-import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-transaction.model';
+import {
+  BankTransactionRecord,
+  TransactionSettlement,
+  isCashTransaction,
+  validateCashDeskLedgerInvariants
+} from '@models/cashflow-transaction.model';
 import { normalizeAmountFilterParam } from '@models/amount-filter.util';
-import { AppPermission } from '@models/configurations.model';
 import { CsvImportModalComponent } from '../../modals/csv-import-modal/csv-import-modal.component';
 import { TransactionOptionsModalComponent } from '../../modals/transaction-options-modal/transaction-options-modal.component';
+import { CashEntryModalComponent } from '../../modals/cash-entry-modal/cash-entry-modal.component';
+import { CashReportModalComponent } from '../../modals/cash-report-modal/cash-report-modal.component';
 import { attachSubtabKeepAliveSync, SubtabKeepAliveHandle } from '../../utils/subtab-lifecycle.util';
 import { exportFinancesTableToCsv, exportFinancesTableToPdf, FinancesExportFilterChip, formatExportAmount } from '../../utils/finances-table-export.util';
+import { exportCashVoucherToPdf, resolveCashVoucherLabel } from '../../utils/cash-desk-documents-export.util';
+import { fetchNbpRateBeforeToday } from '../../utils/nbp-currency.util';
 import {
   FINANCES_HIGHLIGHT_DURATION_MS,
   FINANCES_PAGE_SIZE_OPTIONS,
+  FinancesDrawerEditor,
   confirmFinancesDrawerContinue,
   isFinancesDesktopViewport,
   loadSavedFinancesPageSize,
@@ -37,6 +46,7 @@ const ALLOWED_PAGE_SIZES = FINANCES_PAGE_SIZE_OPTIONS;
 export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   @ViewChild('tableCard', { read: ElementRef }) tableCardRef?: ElementRef<HTMLElement>;
   @ViewChild(TransactionOptionsModalComponent) drawerEditorRef?: TransactionOptionsModalComponent;
+  @ViewChild(CashEntryModalComponent) cashDrawerEditorRef?: CashEntryModalComponent;
 
   public stateService = inject(FinancesStateService);
   public navService = inject(FinancesNavigationService);
@@ -57,6 +67,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   // Desktop split-workspace drawer state
   isDesktopWorkspaceOpen: boolean = false;
+  desktopDrawerMode: 'OPTIONS' | 'CASH_ENTRY' = 'OPTIONS';
   desktopActiveTx?: BankTransactionRecord;
 
   currentPage: number = 1;
@@ -66,6 +77,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   totalPages: number = 1;
 
   searchQuery: string = '';
+  accountFilter: 'ALL' | 'BANK' | 'CASH' = 'BANK';
   currencyFilter: 'ALL' | 'PLN' | 'EUR' = 'ALL';
   directionFilter: 'ALL' | 'INFLOW' | 'OUTFLOW' = 'ALL';
   settlementFilter: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY' = 'ALL';
@@ -77,6 +89,12 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   sortOrder: 'desc' | 'asc' = 'desc';
   highlightedTxId: string | null = null;
   togglingFlagIds = new Set<string>();
+
+  // Cash desk live ledger state
+  yearCashTransactions: BankTransactionRecord[] = [];
+  cashOpeningBalancePln: number = 0;
+  cashEndingBalancePln: number = 0;
+  cashBalancesById: Record<string, number> = {};
 
   private pendingTargetId: string | null = null;
   private pendingOpenTargetId: string | null = null;
@@ -126,6 +144,9 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
           if (target.filters) {
             const f = target.filters;
             this.searchQuery = '';
+            if (f['accountFilter'] === 'BANK' || f['accountFilter'] === 'CASH' || f['accountFilter'] === 'ALL') {
+              this.accountFilter = f['accountFilter'];
+            }
             this.currencyFilter = (f['currencyFilter'] || 'ALL') as any;
             this.directionFilter = (f['directionFilter'] || 'ALL') as any;
             this.settlementFilter = (f['settlementFilter'] || 'ALL') as any;
@@ -148,7 +169,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
               this.pendingOpenTargetId = target.targetId;
               shouldOpenImmediately = true;
             } else if (this.isDesktopWorkspaceOpen && this.desktopActiveTx?.id !== target.targetId) {
-              if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+              if (!this.activeDrawerEditor?.hasUnsavedChanges()) {
                 this.pendingOpenTargetId = target.targetId;
                 shouldOpenImmediately = true;
               } else {
@@ -174,7 +195,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       stateService: this.stateService,
       financesService: this.financesService,
       isLoading: () => this.initialLoading || this.isFetchingPage,
-      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.drawerEditorRef?.hasUnsavedChanges(),
+      canSilentReload: () => !this.isDesktopWorkspaceOpen || !this.activeDrawerEditor?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -223,6 +244,12 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     else if (reset) this.sortOrder = 'desc';
 
     const f = saved.filters || {};
+    if (f['accountFilter'] === 'BANK' || f['accountFilter'] === 'CASH' || f['accountFilter'] === 'ALL') {
+      this.accountFilter = f['accountFilter'];
+    } else if (reset) {
+      this.accountFilter = this.stateService.canAccessBankTransactions ? 'BANK' : 'CASH';
+    }
+
     if (f['currencyFilter'] !== undefined) this.currencyFilter = f['currencyFilter'] as 'ALL' | 'PLN' | 'EUR';
     else if (reset) this.currencyFilter = 'ALL';
 
@@ -263,6 +290,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
         searchQuery: this.searchQuery,
         sortOrder: this.sortOrder,
         filters: {
+          accountFilter: this.accountFilter,
           currencyFilter: this.currencyFilter,
           directionFilter: this.directionFilter,
           settlementFilter: this.settlementFilter,
@@ -277,15 +305,57 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     );
   }
 
+  get effectiveAccountFilter(): 'ALL' | 'BANK' | 'CASH' {
+    const canBank = this.stateService.canAccessBankTransactions;
+    const canCash = this.stateService.canAccessCashDesk;
+    if (canCash && !canBank) return 'CASH';
+    if (canBank && !canCash) return 'BANK';
+    return this.accountFilter;
+  }
+
+  get showAccountSwitcher(): boolean {
+    return this.stateService.canAccessBankTransactions && this.stateService.canAccessCashDesk;
+  }
+
+  get isCashView(): boolean {
+    return this.effectiveAccountFilter === 'CASH';
+  }
+
+  get pettyCashLimitPln(): number {
+    const raw = this.app.configurations?.financesConfig?.cashDeskPettyCashLimitPln;
+    return raw !== undefined ? Math.max(0, Number(raw) || 0) : 1000;
+  }
+
+  get exceedsPettyCashLimit(): boolean {
+    const limit = this.pettyCashLimitPln;
+    return limit > 0 && this.cashEndingBalancePln > limit + 0.005;
+  }
+
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    const mode = this.effectiveAccountFilter;
+    if (mode === 'CASH') return this.stateService.canEditCashDesk;
+    if (mode === 'BANK') return this.stateService.canEditBankTransactions;
+    return this.stateService.canEditBankTransactions || this.stateService.canEditCashDesk;
+  }
+
+  canEditTx(tx: BankTransactionRecord | undefined): boolean {
+    if (!tx) return this.canEdit;
+    return isCashTransaction(tx) ? this.stateService.canEditCashDesk : this.stateService.canEditBankTransactions;
+  }
+
+  get canExportCurrentView(): boolean {
+    const mode = this.effectiveAccountFilter;
+    if (mode === 'CASH') return this.stateService.canExportCashDesk;
+    if (mode === 'BANK') return this.stateService.canExportBankTransactions;
+    return this.stateService.canExportBankTransactions || this.stateService.canExportCashDesk;
+  }
+
+  isCashTx(tx: BankTransactionRecord): boolean {
+    return isCashTransaction(tx);
+  }
+
+  getCashVoucherNum(tx: BankTransactionRecord): string {
+    return resolveCashVoucherLabel(tx, tx.year || this.stateService.activeYear);
   }
 
   get isArchived(): boolean {
@@ -352,25 +422,32 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     }
 
     try {
-      const res = await this.financesService.getTransactionsPage(
-        year,
-        {
-          page: this.currentPage,
-          pageSize: this.pageSize,
-          search: this.searchQuery,
-          currency: this.currencyFilter,
-          direction: this.directionFilter,
-          settlement: this.settlementFilter,
-          flaggedOnly: this.flaggedOnly,
-          dateFrom: this.dateFrom,
-          dateTo: this.dateTo,
-          amountFrom: this.amountFrom,
-          amountTo: this.amountTo,
-          sortOrder: this.sortOrder,
-          targetId
-        },
-        { forceRefresh: options?.forceRefresh }
-      );
+      const activeAccountType = this.effectiveAccountFilter;
+      const [res] = await Promise.all([
+        this.financesService.getTransactionsPage(
+          year,
+          {
+            page: this.currentPage,
+            pageSize: this.pageSize,
+            search: this.searchQuery,
+            accountType: activeAccountType,
+            currency: activeAccountType === 'CASH' ? 'PLN' : this.currencyFilter,
+            direction: this.directionFilter,
+            settlement: this.settlementFilter,
+            flaggedOnly: this.flaggedOnly,
+            dateFrom: this.dateFrom,
+            dateTo: this.dateTo,
+            amountFrom: this.amountFrom,
+            amountTo: this.amountTo,
+            sortOrder: this.sortOrder,
+            targetId
+          },
+          { forceRefresh: options?.forceRefresh }
+        ),
+        this.stateService.canAccessCashDesk && (activeAccountType === 'CASH' || activeAccountType === 'ALL')
+          ? this.refreshCashDeskLedgerState(year, options?.forceRefresh)
+          : Promise.resolve()
+      ]);
 
       if (seq !== this.requestSeq) return;
 
@@ -410,7 +487,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       if (
         this.isDesktopWorkspaceOpen &&
         this.desktopActiveTx?.id &&
-        !this.drawerEditorRef?.hasUnsavedChanges()
+        !this.activeDrawerEditor?.hasUnsavedChanges()
       ) {
         const refreshed = this.transactions.find((t) => t.id === this.desktopActiveTx!.id);
         if (refreshed) {
@@ -495,6 +572,41 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     this.searchSubject.next(value);
   }
 
+  private async refreshCashDeskLedgerState(year: number, forceRefresh?: boolean): Promise<void> {
+    if (!this.stateService.canAccessCashDesk) return;
+    try {
+      const [cashTxs, budget] = await Promise.all([
+        this.financesService.getTransactions(year, { accountType: 'CASH', forceRefresh }).catch(() => []),
+        this.financesService.getBudget(year, { skipExecution: true }).catch(() => null)
+      ]);
+      const onlyCash = (cashTxs || []).filter((t) => isCashTransaction(t));
+      const opening = Math.round((Number(budget?.openingBalances?.cashDeskPln) || 0) * 100) / 100;
+      const validation = validateCashDeskLedgerInvariants({
+        year,
+        openingCashBalancePln: opening,
+        transactions: onlyCash
+      });
+      this.yearCashTransactions = onlyCash;
+      this.cashOpeningBalancePln = opening;
+      this.cashEndingBalancePln = validation.endingBalance;
+      this.cashBalancesById = validation.balancesById;
+    } catch {
+      // keep previous summary on transient error
+    }
+  }
+
+  onAccountFilterChange(nextMode: 'ALL' | 'BANK' | 'CASH'): void {
+    if (!this.showAccountSwitcher || this.accountFilter === nextMode) return;
+    this.accountFilter = nextMode;
+    if (nextMode === 'CASH') {
+      this.currencyFilter = 'ALL';
+    }
+    if (this.isDesktopWorkspaceOpen) {
+      this.closeDesktopWorkspace();
+    }
+    this.onFilterChange();
+  }
+
   onFilterChange(): void {
     this.clearHighlightNow();
     this.stateService.cancelPendingScrollRestore('TRANSACTIONS');
@@ -548,7 +660,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   async toggleTransactionFlag(tx: BankTransactionRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.canEdit || this.isArchived || !tx?.id || this.togglingFlagIds.has(tx.id)) return;
+    if (!this.canEditTx(tx) || this.isArchived || !tx?.id || this.togglingFlagIds.has(tx.id)) return;
     this.togglingFlagIds.add(tx.id);
     try {
       await toggleFlaggableEntity({
@@ -658,6 +770,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openImportModal(): Promise<void> {
+    if (!this.stateService.canEditBankTransactions || this.isArchived) return;
     const modal = await this.modalCtrl.create({
       component: CsvImportModalComponent,
       componentProps: {
@@ -672,14 +785,126 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
+  async openCashEntryModal(
+    tx?: BankTransactionRecord,
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+  ): Promise<void> {
+    const year = tx?.year || this.stateService.activeYear;
+    if (!tx && (!this.stateService.canEditCashDesk || this.isArchived)) return;
+    if (
+      this.stateService.canAccessCashDesk &&
+      (this.yearCashTransactions.length === 0 || this.yearCashTransactions.some((t) => Number(t.year) !== year))
+    ) {
+      await this.refreshCashDeskLedgerState(year);
+    }
+
+    if (this.isDesktopViewport) {
+      this.clearHighlightNow();
+      const wasOpen = this.isDesktopWorkspaceOpen;
+      if (wasOpen) {
+        if (this.desktopDrawerMode === 'CASH_ENTRY') {
+          if (tx && this.desktopActiveTx?.id === tx.id) return;
+          if (!tx && !this.desktopActiveTx) return;
+        }
+        if (!options?.skipUnsavedCheck) {
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeDrawerEditor);
+          if (!canSwitch) return;
+        }
+      }
+      this.desktopDrawerMode = 'CASH_ENTRY';
+      this.desktopActiveTx = tx;
+      this.highlightedTxId = tx?.id || null;
+      this.scheduleClearHighlight();
+      this.isDesktopWorkspaceOpen = true;
+      if (tx?.id && (!wasOpen || options?.scrollToRow)) {
+        scrollActiveFinancesRowIntoView(`tx-${tx.id}`, options?.scrollToRow ? 'smooth' : 'auto', 50);
+      }
+      return;
+    }
+
+    const modal = await this.modalCtrl.create({
+      component: CashEntryModalComponent,
+      componentProps: {
+        transaction: tx,
+        year,
+        canEdit: this.stateService.canEditCashDesk && !this.isArchived,
+        canExport: this.stateService.canExportCashDesk,
+        allYearCashTransactions: this.yearCashTransactions,
+        openingCashBalancePln: this.cashOpeningBalancePln
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'openLinks' && data?.openLinksForTx) {
+      await this.openTransactionOptionsModal(data.openLinksForTx, { skipUnsavedCheck: true, forceOptionsWorkbench: true });
+      return;
+    }
+    if (role === 'saved' || role === 'deleted' || data?.savedTransaction || data?.deletedId) {
+      await this.loadTransactionsPage(year, { forceRefresh: true });
+    }
+  }
+
+  async openCashReportModal(initialMode: 'REPORT' | 'PROTOCOL' = 'REPORT'): Promise<void> {
+    if (!this.stateService.canAccessCashDesk) return;
+    const year = this.stateService.activeYear;
+    await this.refreshCashDeskLedgerState(year);
+    const modal = await this.modalCtrl.create({
+      component: CashReportModalComponent,
+      componentProps: {
+        year,
+        cashTransactions: this.yearCashTransactions,
+        openingCashBalancePln: this.cashOpeningBalancePln,
+        canExport: this.stateService.canExportCashDesk,
+        initialMode
+      },
+      cssClass: 'cashReportModal'
+    });
+    await modal.present();
+  }
+
+  async exportSingleCashVoucher(tx: BankTransactionRecord, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!this.stateService.canExportCashDesk || !isCashTransaction(tx)) return;
+    const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (!(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    exportCashVoucherToPdf({
+      tx,
+      issuedByName: tx.issuedByName,
+      approvedByName: tx.approvedByName,
+      isEn,
+      numberFormatMode,
+      logoUrl: this.app.getOrganisationLogo(),
+      appOrgName: this.app.getExportOrganisationWithNip(lang),
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode()
+    });
+  }
+
   jumpToBudgetLine(code: string): void {
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
+  }
+
+  async jumpToGrant(grantId: string, year?: number, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!grantId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeDrawerEditor);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToGrant(
+      grantId,
+      year || this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
   }
 
   async jumpToSettlement(s: TransactionSettlement, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
     if (this.isDesktopWorkspaceOpen) {
-      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeDrawerEditor);
       if (!canContinue) return;
     }
     const year = this.stateService.activeYear;
@@ -727,6 +952,10 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     return isFinancesDesktopViewport();
   }
 
+  get activeDrawerEditor(): FinancesDrawerEditor | undefined {
+    return this.desktopDrawerMode === 'CASH_ENTRY' ? this.cashDrawerEditorRef : this.drawerEditorRef;
+  }
+
   get activeDesktopIndex(): number {
     if (!this.desktopActiveTx?.id) return -1;
     return this.transactions.findIndex((t) => t.id === this.desktopActiveTx?.id);
@@ -743,7 +972,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   onDesktopViewportShrink(): void {
     if (!this.isDesktopWorkspaceOpen) return;
-    if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+    if (!this.activeDrawerEditor?.hasUnsavedChanges()) {
       this.isDesktopWorkspaceOpen = false;
       this.desktopActiveTx = undefined;
       this.clearHighlightNow();
@@ -755,7 +984,12 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     if (idx < 0) return;
     const nextIdx = dir === 'PREV' ? idx - 1 : idx + 1;
     if (nextIdx < 0 || nextIdx >= this.transactions.length) return;
-    await this.openTransactionOptionsModal(this.transactions[nextIdx], { scrollToRow: true });
+    const nextTx = this.transactions[nextIdx];
+    if (this.desktopDrawerMode === 'CASH_ENTRY' && isCashTransaction(nextTx)) {
+      await this.openCashEntryModal(nextTx, { scrollToRow: true });
+    } else {
+      await this.openTransactionOptionsModal(nextTx, { scrollToRow: true });
+    }
   }
 
   onDesktopTxSaved(saved: BankTransactionRecord): void {
@@ -765,14 +999,19 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
     void this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
   }
 
+  async onDesktopCashOpenLinks(tx: BankTransactionRecord): Promise<void> {
+    await this.openTransactionOptionsModal(tx, { skipUnsavedCheck: true, forceOptionsWorkbench: true });
+  }
+
   private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
+    this.desktopDrawerMode = 'OPTIONS';
     this.desktopActiveTx = undefined;
     this.clearHighlightNow();
   }
 
   async onDesktopPanelClosed(ev: { externalChanges?: boolean }): Promise<void> {
-    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+    const canClose = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeDrawerEditor);
     if (!canClose) return;
     this.closeDesktopWorkspace();
     if (ev?.externalChanges) {
@@ -782,18 +1021,23 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   async openTransactionOptionsModal(
     tx: BankTransactionRecord,
-    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean; forceOptionsWorkbench?: boolean }
   ): Promise<void> {
+    if (isCashTransaction(tx) && !options?.forceOptionsWorkbench) {
+      await this.openCashEntryModal(tx, options);
+      return;
+    }
     this.clearHighlightNow();
     if (this.isDesktopViewport) {
       const wasOpen = this.isDesktopWorkspaceOpen;
       if (wasOpen) {
-        if (this.desktopActiveTx?.id === tx.id) return;
+        if (this.desktopDrawerMode === 'OPTIONS' && this.desktopActiveTx?.id === tx.id) return;
         if (!options?.skipUnsavedCheck) {
-          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+          const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.activeDrawerEditor);
           if (!canSwitch) return;
         }
       }
+      this.desktopDrawerMode = 'OPTIONS';
       this.desktopActiveTx = tx;
       this.highlightedTxId = tx.id;
       this.scheduleClearHighlight();
@@ -809,7 +1053,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
       componentProps: {
         transaction: tx,
         year: this.stateService.activeYear,
-        canEdit: this.canEdit && !this.isArchived
+        canEdit: this.canEditTx(tx) && !this.isArchived
       },
       cssClass: 'modal-large'
     });
@@ -821,17 +1065,21 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   async exportTransactions(format: 'CSV' | 'PDF'): Promise<void> {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+    if (!this.canExportCurrentView) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
+    const activeAccountType = this.effectiveAccountFilter;
     const loading = await this.loadingCtrl.create({
       message: this.translate.instant('COMMON.EXPORTING')
     });
     await loading.present();
     try {
       const rows = await this.financesService.exportTransactions(year, {
+        accountType: activeAccountType,
         search: this.searchQuery,
-        currency: this.currencyFilter,
+        currency: activeAccountType === 'CASH' ? 'PLN' : this.currencyFilter,
         direction: this.directionFilter,
         settlement: this.settlementFilter,
         flaggedOnly: this.flaggedOnly,
@@ -877,12 +1125,84 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
       const numberLocale = this.app.numberFormatLocale;
       const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+
+      const currencies = new Set(
+        rows.map((t) => (t.currency || 'PLN').trim().toUpperCase()).filter(Boolean)
+      );
+      const singleCurrency =
+        currencies.size === 1
+          ? Array.from(currencies)[0]
+          : currencies.size === 0
+          ? this.currencyFilter !== 'ALL'
+            ? this.currencyFilter
+            : 'PLN'
+          : null;
+
+      const kpiCurrency = singleCurrency || 'PLN';
+      let fallbackEurRate = 1;
+      if (!singleCurrency) {
+        const needsFallbackEurRate = rows.some(
+          (t) => (t.currency || 'PLN').trim().toUpperCase() === 'EUR' && !(Number(t.exchangeRate) > 0)
+        );
+        if (needsFallbackEurRate) {
+          const nbp = await fetchNbpRateBeforeToday('EUR').catch(() => null);
+          if (nbp?.rate && nbp.rate > 0) {
+            fallbackEurRate = nbp.rate;
+          } else {
+            const budget = await this.financesService.getBudget(this.stateService.activeYear, { skipExecution: true }).catch(() => null);
+            const openingRate = Number(budget?.openingBalances?.eurExchangeRate);
+            if (openingRate > 0) {
+              fallbackEurRate = openingRate;
+            }
+          }
+        }
+      }
+
+      let inflowsSum = 0;
+      let outflowsSum = 0;
+      for (const t of rows) {
+        const amt = Number(t.amount) || 0;
+        const curr = (t.currency || 'PLN').trim().toUpperCase();
+        const scaledAmt = singleCurrency
+          ? amt
+          : curr === 'EUR'
+          ? Math.round(amt * (Number(t.exchangeRate) > 0 ? Number(t.exchangeRate) : fallbackEurRate) * 100) / 100
+          : amt;
+        if (scaledAmt >= 0) {
+          inflowsSum += scaledAmt;
+        } else {
+          outflowsSum += scaledAmt;
+        }
+      }
+      inflowsSum = Math.round(inflowsSum * 100) / 100;
+      outflowsSum = Math.round(outflowsSum * 100) / 100;
+      const netSum = Math.round((inflowsSum + outflowsSum) * 100) / 100;
+
       const opts = {
-        title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.TRANSACTIONS')} (${year})`,
-        subtitle: this.app.getAppOrganisation(),
-        filenameBase: `transactions_${year}`,
+        title:
+          activeAccountType === 'CASH'
+            ? `${this.translate.instant('FINANCES.CASH_DESK.CASH_REGISTER_PLN')} (${year})`
+            : `${this.translate.instant('FINANCES.PAGE_SECTIONS.TRANSACTIONS')} (${year})`,
+        subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode(),
+        filenameBase: activeAccountType === 'CASH' ? `cash_desk_${year}` : `transactions_${year}`,
         rows,
         activeFilters,
+        kpis: [
+          {
+            label: this.translate.instant('FINANCES.SECTIONS.COL_INFLOWS'),
+            value: formatExportAmount(inflowsSum, kpiCurrency, numberLocale, numberFormatMode)
+          },
+          {
+            label: this.translate.instant('FINANCES.SECTIONS.COL_OUTFLOWS'),
+            value: formatExportAmount(outflowsSum, kpiCurrency, numberLocale, numberFormatMode)
+          },
+          {
+            label: this.translate.instant('FINANCES.LINKS.KPI_NET_BALANCE'),
+            value: formatExportAmount(netSum, kpiCurrency, numberLocale, numberFormatMode, true)
+          }
+        ],
         csvSettings: this.app.configurations?.csvExportSettings,
         isEn,
         numberFormatMode,
@@ -975,7 +1295,7 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
 
   async confirmDeleteTransaction(tx: BankTransactionRecord, event?: Event): Promise<void> {
     if (event) event.stopPropagation();
-    if (!this.canEdit || this.isArchived) return;
+    if (!this.canEditTx(tx) || this.isArchived) return;
 
     const label = tx.counterparty || tx.title || tx.bookingDate || tx.id;
     const amountStr = `${Number(tx.amount || 0).toFixed(2)} ${tx.currency || 'PLN'}`;
@@ -1006,9 +1326,13 @@ export class TransactionsSubtabComponent implements OnInit, OnDestroy {
               await toast.present();
               await this.loadTransactionsPage(this.stateService.activeYear, { forceRefresh: true });
             } catch (err: any) {
+              const rawMsg = err?.error?.message || err?.message || '';
+              const displayMsg = rawMsg.includes('CASH_NEGATIVE_BALANCE')
+                ? this.translate.instant('FINANCES.CASH_DESK.ERR_DELETE_NEGATIVE_BALANCE')
+                : rawMsg || this.translate.instant('FINANCES.TRANSACTIONS.DELETE_TX_ERROR');
               const toast = await this.toastCtrl.create({
-                message: err?.error?.message || err?.message || this.translate.instant('FINANCES.TRANSACTIONS.DELETE_TX_ERROR'),
-                duration: 3500,
+                message: displayMsg,
+                duration: 3800,
                 color: 'danger'
               });
               await toast.present();

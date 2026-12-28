@@ -106,9 +106,11 @@
       workspace-drawer
       [embeddedMode]="true"
       [delegation]="desktopActiveDelegation"
+      [prefillData]="desktopPrefillDelegation"
       [year]="stateService.activeYear"
       [canEdit]="canEdit && !isArchived"
       [transactions]="transactions"
+      [existingDelegations]="delegations"
       [defaultDiemsBudgetLineCode]="defaultDiemsBudgetLineCode"
       [leftPaneMode]="desktopLeftPaneMode"
       [hasPrevDelegation]="hasPrevDesktopDelegation"
@@ -171,11 +173,11 @@
         </ng-template>
       </div>
       <div class="ribbonAction">
-        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportDelegations('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+        <ion-button *ngIf="stateService.canExportSubtab('DELEGATIONS')" fill="outline" size="small" color="medium" (click)="exportDelegations('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
           <ion-icon slot="start" name="download-outline"></ion-icon>
           CSV
         </ion-button>
-        <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportDelegations('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+        <ion-button *ngIf="stateService.canExportSubtab('DELEGATIONS')" fill="outline" size="small" color="medium" (click)="exportDelegations('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
           <ion-icon slot="start" name="document-text-outline"></ion-icon>
           PDF
         </ion-button>
@@ -347,7 +349,7 @@
                 <span *ngIf="!del.expensesBudgetCode" class="mutedDash">—</span>
               </td>
               <td style="white-space: nowrap">
-                <div class="dateMain">{{ (del.receivedDate || del.startDate) | appDate }}</div>
+                <div class="dateMain">{{ del.receivedDate | appDate }}</div>
                 <div class="dateSub" *ngIf="del.settledDate">
                   {{ 'FINANCES.DELEGATIONS.SETTLED_SHORT' | translate }}: {{ del.settledDate | appDate }}
                 </div>
@@ -406,19 +408,50 @@
                 <span *ngIf="!del.delegationFormAttachment?.url && !del.delegationFormAttachment?.s3Key" class="mutedDash">—</span>
               </td>
               <td>
-                <button
-                  *ngIf="del.payoutTxId; else noLinkedTxTpl"
-                  type="button"
-                  class="linkedTxBtn"
-                  (click)="jumpToTransaction(del.payoutTxId, $event)"
-                  [title]="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary)?.transferTitle || del.payoutTxId"
-                >
-                  <ion-icon name="swap-horizontal-outline"></ion-icon>
-                  <span *ngIf="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary) as ltx; else rawTxIdTpl">
-                    {{ ltx.bookingDate | appDate }}<ng-container *ngIf="shouldShowLinkedTxAmount(del, ltx)"> ({{ ltx.amount | financeNumber:{ currency: ltx.currency || 'PLN' } }})</ng-container>
-                  </span>
-                  <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
-                </button>
+                <div class="linkedSettlementStack" *ngIf="(del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId) || del.payoutTxId || getGrantBadges(del).length > 0; else noLinkedTxTpl">
+                  <button
+                    *ngIf="del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId"
+                    type="button"
+                    class="linkedAdvBtn"
+                    (click)="jumpToAdvance(del.linkedAdvanceId!, del.linkedAdvanceSummary?.year, $event)"
+                    [title]="del.linkedAdvanceSummary?.recipientName || del.linkedAdvanceId"
+                  >
+                    <ion-icon name="cash-outline"></ion-icon>
+                    <span>
+                      {{ 'FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX' | translate }} {{ del.linkedAdvanceSummary?.advanceNumber || (del.linkedAdvanceId | slice:0:8) }}
+                    </span>
+                    <span class="pillAmt" *ngIf="shouldShowLinkedAdvanceAmount(del)">
+                      {{ getLinkedAdvanceAmount(del) | financeNumber:{ currency: 'PLN' } }}
+                    </span>
+                  </button>
+                  <button
+                    *ngIf="del.payoutTxId"
+                    type="button"
+                    class="linkedTxBtn"
+                    (click)="jumpToTransaction(del.payoutTxId, $event)"
+                    [title]="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary)?.transferTitle || del.payoutTxId"
+                  >
+                    <ion-icon name="swap-horizontal-outline"></ion-icon>
+                    <ng-container *ngIf="getLinkedTransaction(del.payoutTxId, del.payoutTxSummary) as ltx; else rawTxIdTpl">
+                      <span>{{ ltx.bookingDate | appDate }}</span>
+                      <span class="pillAmt" *ngIf="shouldShowLinkedTxAmount(del, ltx)">
+                        {{ getLinkedTxDisplayAmount(ltx) | financeNumber:{ currency: ltx.currency || 'PLN' } }}
+                      </span>
+                    </ng-container>
+                    <ng-template #rawTxIdTpl>{{ del.payoutTxId | slice:0:12 }}...</ng-template>
+                  </button>
+                  <button
+                    *ngFor="let g of getGrantBadges(del)"
+                    type="button"
+                    class="linkedGrantBtn"
+                    (click)="jumpToGrant(g.grantId, $event)"
+                    [title]="g.grantCode + (g.grantName ? ' — ' + g.grantName : '')"
+                  >
+                    <ion-icon name="bookmarks-outline"></ion-icon>
+                    <span class="pillText">{{ 'FINANCES.GRANTS.GRANT_BADGE_PREFIX' | translate }}: {{ g.grantCode }}</span>
+                    <span class="pillAmt">{{ g.grantTotalAmount | financeNumber:{ currency: g.grantCurrency } }}</span>
+                  </button>
+                </div>
                 <ng-template #noLinkedTxTpl>
                   <span class="noTxText">{{ 'FINANCES.DELEGATIONS.NO_LINKED_TX' | translate }}</span>
                 </ng-template>

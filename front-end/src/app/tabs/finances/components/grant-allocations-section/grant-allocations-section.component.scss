@@ -1,0 +1,331 @@
+.grantAllocSection {
+  margin-top: 12px;
+}
+
+.sectionHeaderRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sectionTitleWithTag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sectionHeading {
+  margin: 0;
+}
+
+.crossShareBadge {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.12);
+  color: #059669;
+
+  &.exceeded {
+    background: rgba(239, 68, 68, 0.14);
+    color: #dc2626;
+  }
+}
+
+.twinNbpBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  background: var(--ion-color-step-50, #f8fafc);
+  margin-bottom: 10px;
+
+  .twinNbpTitleRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .twinNbpTitle {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--ion-text-color);
+  }
+
+  .nbpBadgeLink {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--ion-color-primary, #00aeef);
+    background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+    padding: 2px 7px;
+    border-radius: 6px;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .nbpMissingHint {
+    font-size: 0.74rem;
+    color: #d97706;
+    font-weight: 600;
+  }
+
+  .twinNbpSub {
+    font-size: 0.74rem;
+    color: var(--ion-color-medium);
+    margin-top: 2px;
+  }
+
+  .twinNbpInputWrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+
+    .fxEqLabel,
+    .fxUnitLabel {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--ion-color-medium);
+      white-space: nowrap;
+    }
+
+    .fxInput {
+      width: 96px;
+      text-align: right;
+      font-family: monospace;
+      padding: 6px 8px;
+    }
+
+    .refreshNbpBtn {
+      background: transparent;
+      border: 1px solid var(--ion-color-step-250, #cbd5e1);
+      border-radius: 7px;
+      width: 30px;
+      height: 30px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--ion-color-step-700, #334155);
+
+      &:hover:not(:disabled) {
+        background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.1);
+      }
+    }
+  }
+}
+
+.emptyGrantsHint {
+  font-size: 0.82rem;
+  color: var(--ion-color-medium);
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px dashed var(--ion-color-step-200, #cbd5e1);
+}
+
+.grantAllocList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.grantAllocCard {
+  border: 1px solid var(--ion-color-step-200, #e2e8f0);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--ion-card-background, #ffffff);
+
+  &.locked {
+    background: var(--ion-color-step-50, #f8fafc);
+    opacity: 0.92;
+  }
+
+  &.exceeded {
+    border-color: rgba(239, 68, 68, 0.6);
+  }
+}
+
+.grantAllocTopRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.grantAllocTitleWrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.grantCodeBadge {
+  font-family: monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(var(--ion-color-primary-rgb, 0, 174, 239), 0.12);
+  color: var(--ion-color-primary, #00aeef);
+}
+
+.basisPill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(14, 165, 233, 0.12);
+  color: #0284c7;
+}
+
+.settledLockTag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.grantAllocMetaActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+
+  .baseHintText {
+    font-size: 0.75rem;
+    color: var(--ion-color-medium);
+    font-variant-numeric: tabular-nums;
+
+    &.exceededText {
+      color: #dc2626;
+      font-weight: 700;
+    }
+  }
+
+  .iconLinkBtn,
+  .removeBtn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    padding: 4px;
+    display: inline-flex;
+    align-items: center;
+    font-size: 1rem;
+    color: var(--ion-color-medium);
+
+    &:hover {
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
+
+  .removeBtn:hover {
+    color: #dc2626;
+  }
+}
+
+.grantAllocGrid {
+  display: grid;
+  grid-template-columns: 1.4fr 1.2fr 0.85fr 0.85fr;
+  gap: 8px;
+
+  @media (max-width: 760px) {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  @media (max-width: 480px) {
+    grid-template-columns: 1fr;
+  }
+
+  .inputField {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+  }
+
+  .fieldLabel {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--ion-color-medium);
+  }
+
+  .stdSelect,
+  .stdInput {
+    width: 100%;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    background: var(--ion-color-step-50, #f8fafc);
+    color: var(--ion-text-color);
+    font-size: 0.84rem;
+  }
+
+  .numInput {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.grantAllocConvRow {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--ion-color-step-200, #e2e8f0);
+  font-size: 0.76rem;
+  color: var(--ion-color-medium);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+
+  .convValue strong {
+    color: var(--ion-text-color);
+  }
+
+  .convMissing {
+    color: #d97706;
+    font-weight: 700;
+  }
+}
+
+:host-context(body.dark),
+:host-context(.dark),
+body.dark {
+  .twinNbpBox,
+  .emptyGrantsHint,
+  .grantAllocCard.locked {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .grantAllocCard {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .grantAllocGrid .stdSelect,
+  .grantAllocGrid .stdInput,
+  .twinNbpInputWrap .fxInput {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.14);
+    color: #f8fafc;
+  }
+}

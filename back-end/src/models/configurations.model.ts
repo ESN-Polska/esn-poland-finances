@@ -5,7 +5,7 @@ import {
   normalizeLogsConfig
 } from './audit-log.model';
 import { FinancialRequestType } from './financial-request.model';
-import { isValidPolishNip, normalizeNip } from './nip.util';
+import { formatNip, isValidPolishNip, normalizeNip } from './nip.util';
 export { FinancialRequestType, LogsModuleConfigurations, DEFAULT_LOGS_CONFIGURATIONS };
 
 export const DEFAULT_TIMEZONE = 'Europe/Warsaw';
@@ -113,11 +113,12 @@ export const DEFAULT_FINANCES_PAGE_SECTIONS_ORDER = [
   'TRANSACTIONS',
   'FISCAL',
   'SUB_BUDGETS',
-  'ADVANCES',
+  'GRANTS',
   'DELEGATIONS',
-  'SECTIONS',
+  'ADVANCES',
   'INTERNAL',
-  'DEPOSITS'
+  'DEPOSITS',
+  'SECTIONS'
 ] as const;
 
 export type FinancesPageSection = (typeof DEFAULT_FINANCES_PAGE_SECTIONS_ORDER)[number];
@@ -199,6 +200,7 @@ export interface ClosedYearRecord {
   closedBy?: string;
   financialStatementAttachments?: ClosedYearAttachment[];
   resolutionAttachments?: ClosedYearAttachment[];
+  auditArchiveAttachments?: ClosedYearAttachment[];
 }
 
 export const DEFAULT_OVERDUE_REMINDER_GRACE_DAYS = 5;
@@ -281,6 +283,7 @@ export interface FinancialModuleConfigurations {
   overdueReminderGraceDays?: number;
   overdueReminderTemplate?: string;
   overdueReminderSnippets?: OverdueReminderSnippets;
+  cashDeskPettyCashLimitPln?: number;
   ksefConfig?: KsefModuleConfiguration;
   closedYears?: Record<string, ClosedYearRecord>;
 }
@@ -297,6 +300,7 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   overdueReminderGraceDays: DEFAULT_OVERDUE_REMINDER_GRACE_DAYS,
   overdueReminderTemplate: DEFAULT_OVERDUE_REMINDER_TEMPLATE,
   overdueReminderSnippets: { ...DEFAULT_OVERDUE_REMINDER_SNIPPETS },
+  cashDeskPettyCashLimitPln: 1000,
   budgetOrganisationName: {
     en: 'ESN Poland',
     pl: 'ESN Polska'
@@ -304,15 +308,307 @@ export const DEFAULT_FINANCES_CONFIGURATIONS: FinancialModuleConfigurations = {
   closedYears: {}
 };
 
+export type FieldPresetVisibility = 'PUBLIC' | 'RESTRICTED';
+
+export const MAX_FIELD_PRESETS_PER_LIST = 200;
+export const FIELD_PRESET_LABEL_MAX_LENGTH = 100;
+
+export interface FieldPresetOption {
+  id: string;
+  /** Localized display/stored name (PL / EN; at least one non-empty, each <= 100 chars) */
+  label: LocalizedText;
+  /** Whether this option is active and shown in dropdowns */
+  enabled: boolean;
+  /** PUBLIC = signed-in users + guests (when unlocked); RESTRICTED = rolePatterns OR usernames */
+  visibility: FieldPresetVisibility;
+  /** ESN Accounts role patterns (wildcard * supported), matched against extendedRoles/roles */
+  rolePatterns?: string[];
+  /** ESN Accounts handles (preferredUsername / nickname, lowercase) */
+  usernames?: string[];
+}
+
+export interface FieldPresetLabelEntry {
+  id: string;
+  label: LocalizedText;
+}
+
 export interface RequestsModuleConfigurations {
   maxDocumentsPerRequest: number;
   maxFinancialAmount: number;
+  /** Full preset definitions with access rules (persisted in DB; redacted from unauthorized responses) */
+  positionPresets?: FieldPresetOption[];
+  sourceOfFundingPresets?: FieldPresetOption[];
+  /** Computed response-only fields (never persisted to DB) */
+  availablePositionPresets?: FieldPresetLabelEntry[];
+  availableSourceOfFundingPresets?: FieldPresetLabelEntry[];
+  guestInvitePositionPresets?: FieldPresetLabelEntry[];
+  guestInviteSourceOfFundingPresets?: FieldPresetLabelEntry[];
+  /** All defined preset labels (including restricted & hidden) for reviewers/admins/exports */
+  allPositionPresetLabels?: FieldPresetLabelEntry[];
+  allSourceOfFundingPresetLabels?: FieldPresetLabelEntry[];
 }
 
 export const DEFAULT_REQUESTS_CONFIGURATIONS: RequestsModuleConfigurations = {
   maxDocumentsPerRequest: 30,
   maxFinancialAmount: 10000000
 };
+
+export const COMPUTED_REQUESTS_CONFIG_FIELDS = [
+  'availablePositionPresets',
+  'availableSourceOfFundingPresets',
+  'guestInvitePositionPresets',
+  'guestInviteSourceOfFundingPresets',
+  'allPositionPresetLabels',
+  'allSourceOfFundingPresetLabels'
+] as const;
+
+export function stripComputedRequestsConfigFields(
+  requestsConfig?: RequestsModuleConfigurations | Record<string, any> | null
+): void {
+  if (!requestsConfig || typeof requestsConfig !== 'object') return;
+  for (const key of COMPUTED_REQUESTS_CONFIG_FIELDS) {
+    delete (requestsConfig as any)[key];
+  }
+}
+
+export function cleanLocalizedPresetLabel(raw: any): LocalizedText {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    return { pl: trimmed, en: '' };
+  }
+  return {
+    pl: typeof raw?.pl === 'string' ? raw.pl.trim() : '',
+    en: typeof raw?.en === 'string' ? raw.en.trim() : ''
+  };
+}
+
+export function resolveFieldPresetLabel(
+  label: LocalizedText | string | undefined | null,
+  lang: string = 'pl'
+): string {
+  if (!label) return '';
+  if (typeof label === 'string') return label.trim();
+  const pl = typeof label.pl === 'string' ? label.pl.trim() : '';
+  const en = typeof label.en === 'string' ? label.en.trim() : '';
+  return String(lang || 'pl').toLowerCase().startsWith('en') ? (en || pl) : (pl || en);
+}
+
+export function cleanFieldPresetOption(raw: any): FieldPresetOption {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const id = typeof src.id === 'string' ? src.id.trim() : '';
+  const label = cleanLocalizedPresetLabel(src.label);
+  const enabled = src.enabled !== undefined ? Boolean(src.enabled) : true;
+  const visibility: FieldPresetVisibility = src.visibility === 'RESTRICTED' ? 'RESTRICTED' : 'PUBLIC';
+
+  const rawRoles = Array.isArray(src.rolePatterns) ? src.rolePatterns : [];
+  const rolePatterns: string[] = [];
+  const seenRoles = new Set<string>();
+  for (const entry of rawRoles) {
+    const val = String(entry ?? '').trim();
+    if (!val) continue;
+    const key = val.toLowerCase();
+    if (!seenRoles.has(key)) {
+      seenRoles.add(key);
+      rolePatterns.push(val);
+    }
+  }
+
+  const rawUsers = Array.isArray(src.usernames) ? src.usernames : [];
+  const usernames: string[] = [];
+  const seenUsers = new Set<string>();
+  for (const entry of rawUsers) {
+    const val = String(entry ?? '').trim().toLowerCase().replace(/^@+/, '');
+    if (!val) continue;
+    if (!seenUsers.has(val)) {
+      seenUsers.add(val);
+      usernames.push(val);
+    }
+  }
+
+  const out: FieldPresetOption = { id, label, enabled, visibility };
+  if (visibility === 'RESTRICTED') {
+    out.rolePatterns = rolePatterns;
+    out.usernames = usernames;
+  } else {
+    if (rolePatterns.length) out.rolePatterns = rolePatterns;
+    if (usernames.length) out.usernames = usernames;
+  }
+  return out;
+}
+
+function matchesPresetRolePattern(roles: string[], pattern: string): boolean {
+  const normalizedPattern = String(pattern || '').toLowerCase().trim().replace(/\*+/g, '*');
+  if (!normalizedPattern) return false;
+  const regex = new RegExp(`^${normalizedPattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+  return roles.some(userRole => regex.test(String(userRole || '').toLowerCase().trim()));
+}
+
+export interface FieldPresetMatchUser {
+  isGuest?: boolean;
+  roles?: string[];
+  extendedRoles?: string[];
+  preferredUsername?: string;
+  nickname?: string;
+}
+
+export function matchesFieldPreset(
+  user: FieldPresetMatchUser | null | undefined,
+  preset: FieldPresetOption
+): boolean {
+  if (!preset || !preset.enabled) return false;
+  if (preset.visibility === 'PUBLIC') return true;
+  if (!user || user.isGuest) return false;
+
+  const userRoles =
+    Array.isArray(user.extendedRoles) && user.extendedRoles.length > 0
+      ? user.extendedRoles
+      : Array.isArray(user.roles)
+        ? user.roles
+        : [];
+  const rolePatterns = Array.isArray(preset.rolePatterns) ? preset.rolePatterns : [];
+  if (rolePatterns.some(pattern => matchesPresetRolePattern(userRoles, pattern))) {
+    return true;
+  }
+
+  const usernames = Array.isArray(preset.usernames) ? preset.usernames : [];
+  if (usernames.length > 0) {
+    const normalizedSet = new Set(usernames.map(u => String(u || '').trim().toLowerCase().replace(/^@+/, '')).filter(Boolean));
+    const pref = String(user.preferredUsername || '').trim().toLowerCase();
+    const nick = String(user.nickname || '').trim().toLowerCase();
+    if ((pref && normalizedSet.has(pref)) || (nick && normalizedSet.has(nick))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function dedupeFieldPresetEntries(items: any[]): FieldPresetLabelEntry[] {
+  const result: FieldPresetLabelEntry[] = [];
+  const seenIds = new Set<string>();
+  const seenLabels = new Set<string>();
+  for (const raw of items || []) {
+    if (!raw || typeof raw !== 'object') continue;
+    const isEntry = 'label' in raw && typeof raw.label === 'object';
+    const id = isEntry && typeof raw.id === 'string' ? raw.id.trim() : '';
+    const label = cleanLocalizedPresetLabel(isEntry ? raw.label : raw);
+    if (!label.pl && !label.en) continue;
+    if (id) {
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      result.push({ id, label });
+    } else {
+      const key = `${label.pl.toLowerCase()}|${label.en.toLowerCase()}`;
+      if (seenLabels.has(key)) continue;
+      seenLabels.add(key);
+      result.push({ id: '', label });
+    }
+  }
+  return result;
+}
+
+export function resolveFieldPresetEntries(
+  presets: FieldPresetOption[] | undefined | null,
+  user: FieldPresetMatchUser | null | undefined,
+  extraIncludeIds?: string[]
+): FieldPresetLabelEntry[] {
+  if (!Array.isArray(presets) || presets.length === 0) return [];
+  const extraSet = new Set((extraIncludeIds || []).map(id => String(id || '').trim()).filter(Boolean));
+  const matched = presets
+    .filter(preset => preset && (matchesFieldPreset(user, preset) || (preset.id && extraSet.has(preset.id))))
+    .map(preset => ({ id: preset.id, label: preset.label }));
+  return dedupeFieldPresetEntries(matched);
+}
+
+export function resolveActivePresetEntries(
+  presets: FieldPresetOption[] | undefined | null
+): FieldPresetLabelEntry[] {
+  if (!Array.isArray(presets) || presets.length === 0) return [];
+  const active = presets
+    .filter(preset => preset && preset.enabled)
+    .map(preset => ({ id: preset.id, label: preset.label }));
+  return dedupeFieldPresetEntries(active);
+}
+
+export function resolveAllPresetEntries(
+  presets: FieldPresetOption[] | undefined | null
+): FieldPresetLabelEntry[] {
+  if (!Array.isArray(presets) || presets.length === 0) return [];
+  return dedupeFieldPresetEntries(
+    presets.filter(Boolean).map(preset => ({ id: preset.id, label: preset.label }))
+  );
+}
+
+export function resolvePresetDisplayText(
+  entries: FieldPresetLabelEntry[] | undefined | null,
+  presetId: string | undefined | null,
+  fallbackText: string | undefined | null,
+  lang: string = 'pl'
+): string {
+  const list = Array.isArray(entries) ? entries : [];
+  const cleanId = String(presetId || '').trim();
+  if (cleanId) {
+    const byId = list.find(e => e && e.id === cleanId);
+    if (byId) {
+      return resolveFieldPresetLabel(byId.label, lang);
+    }
+  }
+  const fallback = String(fallbackText || '').trim();
+  if (fallback) {
+    const byLabel = list.find(e => e && matchesLocalizedPresetLabel(fallback, e.label));
+    if (byLabel) {
+      return resolveFieldPresetLabel(byLabel.label, lang);
+    }
+  }
+  return fallback;
+}
+
+function dedupeLocalizedPresetLabels(items: LocalizedText[]): LocalizedText[] {
+  const result: LocalizedText[] = [];
+  const seen = new Set<string>();
+  for (const raw of items) {
+    const label = cleanLocalizedPresetLabel(raw);
+    if (!label.pl && !label.en) continue;
+    const key = `${label.pl.toLowerCase()}|${label.en.toLowerCase()}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(label);
+    }
+  }
+  return result;
+}
+
+export function resolveFieldPresetLabels(
+  presets: FieldPresetOption[] | undefined | null,
+  user: FieldPresetMatchUser | null | undefined
+): LocalizedText[] {
+  return dedupeLocalizedPresetLabels(resolveFieldPresetEntries(presets, user).map(e => e.label));
+}
+
+export function resolveActivePresetLabels(
+  presets: FieldPresetOption[] | undefined | null
+): LocalizedText[] {
+  return dedupeLocalizedPresetLabels(resolveActivePresetEntries(presets).map(e => e.label));
+}
+
+export function resolveAllPresetLabels(
+  presets: FieldPresetOption[] | undefined | null
+): LocalizedText[] {
+  return dedupeLocalizedPresetLabels(resolveAllPresetEntries(presets).map(e => e.label));
+}
+
+export function matchesLocalizedPresetLabel(
+  rawValue: string | undefined | null,
+  label: LocalizedText | undefined | null
+): boolean {
+  const normalized = String(rawValue || '').trim().toLowerCase();
+  if (!normalized || !label) return false;
+  const pl = typeof label.pl === 'string' ? label.pl.trim().toLowerCase() : '';
+  const en = typeof label.en === 'string' ? label.en.trim().toLowerCase() : '';
+  return (Boolean(pl) && normalized === pl) || (Boolean(en) && normalized === en);
+}
+
+export type ExportPdfFooterMode = 'PAGE_NUMBERS' | 'ORGANISATION_NAME';
 
 export type CsvDelimiter = ';' | ',' | '\t';
 export type CsvDateFormat = 'YYYY-MM-DD' | 'DD.MM.YYYY' | 'DD/MM/YYYY';
@@ -353,7 +649,11 @@ export enum EmailTemplateTypes {
   REQUEST_CHANGES_REQUESTED = 'REQUEST_CHANGES_REQUESTED',
   REQUEST_APPROVED = 'REQUEST_APPROVED',
   REQUEST_PAID = 'REQUEST_PAID',
-  REQUEST_REJECTED = 'REQUEST_REJECTED'
+  REQUEST_REJECTED = 'REQUEST_REJECTED',
+  ADVANCE_SETTLEMENT_REQUESTED = 'ADVANCE_SETTLEMENT_REQUESTED',
+  ADVANCE_SETTLEMENT_CHANGES_REQUESTED = 'ADVANCE_SETTLEMENT_CHANGES_REQUESTED',
+  ADVANCE_SETTLEMENT_ACCEPTED = 'ADVANCE_SETTLEMENT_ACCEPTED',
+  ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER = 'ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER'
 }
 
 export enum EmailTemplates {
@@ -374,7 +674,15 @@ export enum EmailTemplates {
   REQUEST_PAID_PL = 'REQUEST_PAID_PL',
   REQUEST_PAID_EN = 'REQUEST_PAID_EN',
   REQUEST_REJECTED_PL = 'REQUEST_REJECTED_PL',
-  REQUEST_REJECTED_EN = 'REQUEST_REJECTED_EN'
+  REQUEST_REJECTED_EN = 'REQUEST_REJECTED_EN',
+  ADVANCE_SETTLEMENT_REQUESTED_PL = 'ADVANCE_SETTLEMENT_REQUESTED_PL',
+  ADVANCE_SETTLEMENT_REQUESTED_EN = 'ADVANCE_SETTLEMENT_REQUESTED_EN',
+  ADVANCE_SETTLEMENT_CHANGES_REQUESTED_PL = 'ADVANCE_SETTLEMENT_CHANGES_REQUESTED_PL',
+  ADVANCE_SETTLEMENT_CHANGES_REQUESTED_EN = 'ADVANCE_SETTLEMENT_CHANGES_REQUESTED_EN',
+  ADVANCE_SETTLEMENT_ACCEPTED_PL = 'ADVANCE_SETTLEMENT_ACCEPTED_PL',
+  ADVANCE_SETTLEMENT_ACCEPTED_EN = 'ADVANCE_SETTLEMENT_ACCEPTED_EN',
+  ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER_PL = 'ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER_PL',
+  ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER_EN = 'ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER_EN'
 }
 
 export const DEFAULT_DISABLED_EMAIL_NOTIFICATIONS: string[] = [
@@ -422,21 +730,24 @@ export const AppPermission = {
   },
   FINANCES: {
     PARENT: 'finances',
-    VIEW: 'finances.view',
+    VIEW_ALL: 'finances.view_all',
     EXPORT: 'finances.export',
     MANAGE: 'finances.manage',
     SUMMARY: 'finances.summary',
     BUDGET: 'finances.budget',
     LINKS: 'finances.links',
     DOCUMENTS: 'finances.documents',
-    FISCAL: 'finances.fiscal',
     TRANSACTIONS: 'finances.transactions',
-    SECTIONS: 'finances.sections',
+    TRANSACTIONS_BANK: 'finances.transactions.bank',
+    TRANSACTIONS_CASH: 'finances.transactions.cash',
+    FISCAL: 'finances.fiscal',
     SUB_BUDGETS: 'finances.sub_budgets',
-    ADVANCES: 'finances.advances',
+    GRANTS: 'finances.grants',
     DELEGATIONS: 'finances.delegations',
+    ADVANCES: 'finances.advances',
     INTERNAL: 'finances.internal',
-    DEPOSITS: 'finances.deposits'
+    DEPOSITS: 'finances.deposits',
+    SECTIONS: 'finances.sections'
   },
   CONFIGURATIONS: {
     PARENT: 'configurations',
@@ -484,22 +795,33 @@ export const BASE_AUDITOR_PERMISSIONS: AppPermission[] = [
   AppPermission.REQUESTS.VIEW_ALL,
   AppPermission.REQUESTS.EXPORT,
   AppPermission.HOME.STATISTICS,
-  AppPermission.FINANCES.VIEW,
+  AppPermission.FINANCES.VIEW_ALL,
   AppPermission.FINANCES.EXPORT,
   AppPermission.FINANCES.SUMMARY,
   AppPermission.FINANCES.BUDGET,
   AppPermission.FINANCES.LINKS,
   AppPermission.FINANCES.DOCUMENTS,
-  AppPermission.FINANCES.FISCAL,
   AppPermission.FINANCES.TRANSACTIONS,
-  AppPermission.FINANCES.SECTIONS,
+  AppPermission.FINANCES.TRANSACTIONS_BANK,
+  AppPermission.FINANCES.TRANSACTIONS_CASH,
+  AppPermission.FINANCES.FISCAL,
   AppPermission.FINANCES.SUB_BUDGETS,
-  AppPermission.FINANCES.ADVANCES,
+  AppPermission.FINANCES.GRANTS,
   AppPermission.FINANCES.DELEGATIONS,
+  AppPermission.FINANCES.ADVANCES,
   AppPermission.FINANCES.INTERNAL,
   AppPermission.FINANCES.DEPOSITS,
+  AppPermission.FINANCES.SECTIONS,
   AppPermission.CONFIGURATIONS.LOGS
 ];
+
+/** Normalizes legacy permission identifiers persisted before RBAC expansions. */
+export function normalizeLegacyFinancePermission(permission: string): AppPermission | string {
+  if (permission === 'finances.meetings') return AppPermission.FINANCES.SUB_BUDGETS;
+  if (permission === 'finances.code_links') return AppPermission.FINANCES.LINKS;
+  if (permission === 'finances.view') return AppPermission.FINANCES.VIEW_ALL;
+  return permission;
+}
 
 /**
  * Explicit set of application permissions that grant mutation / write capabilities.
@@ -621,8 +943,10 @@ export interface GuestInvitation {
   guestEmail: string;
   purpose: string;
   position?: string;
+  positionPresetId?: string;
   allowedRequestTypes?: FinancialRequestType[];
   defaultSourceOfFunding?: string;
+  defaultSourceOfFundingPresetId?: string;
   maxAmount?: number;
   instructions?: LocalizedText;
   createdAt: string;
@@ -913,6 +1237,16 @@ export const DEFAULT_CONFIGURATIONS = {
   privacyPolicyURL: '',
   csvExportSettings: DEFAULT_CSV_EXPORT_SETTINGS,
   bankExportSettings: DEFAULT_BANK_EXPORT_SETTINGS,
+  exportOrganisationName: {
+    en: 'ESN Poland Federation',
+    pl: 'Związek stowarzyszeń ESN Polska'
+  },
+  exportOrganisationNip: '1182229216',
+  exportPdfFooterMode: 'PAGE_NUMBERS' as ExportPdfFooterMode,
+  exportFooterOrganisationName: {
+    en: 'ESN Poland',
+    pl: 'ESN Polska'
+  },
   financesPageSectionsOrder: [...DEFAULT_FINANCES_PAGE_SECTIONS_ORDER],
   requestsConfig: DEFAULT_REQUESTS_CONFIGURATIONS,
   financesConfig: DEFAULT_FINANCES_CONFIGURATIONS,
@@ -1059,6 +1393,14 @@ export class Configurations extends Resource {
   csvExportSettings: CsvExportSettings;
   /** Configured bank transfer export settings (.txt / Erste Bank Polska format). */
   bankExportSettings: BankExportSettings;
+  /** Full legal organisation name printed on document exports (EN / PL). */
+  exportOrganisationName: LocalizedText;
+  /** Polish NIP printed on document exports (normalized 10 digits). */
+  exportOrganisationNip: string;
+  /** Right PDF footer mode ('PAGE_NUMBERS' default, or 'ORGANISATION_NAME' everywhere). */
+  exportPdfFooterMode: ExportPdfFooterMode;
+  /** Optional organisation label shown in the right PDF footer when PAGE_NUMBERS is unsupported or disabled. */
+  exportFooterOrganisationName: LocalizedText;
 
   constructor(data?: any) {
     super();
@@ -1082,11 +1424,7 @@ export class Configurations extends Resource {
       permissions: Array.from(
         new Set(
           this.cleanArray(role.permissions, String).map(permission =>
-            permission === 'finances.meetings'
-              ? AppPermission.FINANCES.SUB_BUDGETS
-              : permission === 'finances.code_links'
-              ? AppPermission.FINANCES.LINKS
-              : permission
+            normalizeLegacyFinancePermission(permission)
           )
         )
       ) as AppPermission[],
@@ -1223,6 +1561,46 @@ export class Configurations extends Resource {
         DEFAULT_REQUESTS_CONFIGURATIONS.maxFinancialAmount
       )
     };
+    if (Array.isArray(x.requestsConfig?.positionPresets)) {
+      this.requestsConfig.positionPresets = x.requestsConfig.positionPresets.map((item: any) =>
+        cleanFieldPresetOption(item)
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.sourceOfFundingPresets)) {
+      this.requestsConfig.sourceOfFundingPresets = x.requestsConfig.sourceOfFundingPresets.map((item: any) =>
+        cleanFieldPresetOption(item)
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.availablePositionPresets)) {
+      this.requestsConfig.availablePositionPresets = dedupeFieldPresetEntries(
+        x.requestsConfig.availablePositionPresets
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.availableSourceOfFundingPresets)) {
+      this.requestsConfig.availableSourceOfFundingPresets = dedupeFieldPresetEntries(
+        x.requestsConfig.availableSourceOfFundingPresets
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.guestInvitePositionPresets)) {
+      this.requestsConfig.guestInvitePositionPresets = dedupeFieldPresetEntries(
+        x.requestsConfig.guestInvitePositionPresets
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.guestInviteSourceOfFundingPresets)) {
+      this.requestsConfig.guestInviteSourceOfFundingPresets = dedupeFieldPresetEntries(
+        x.requestsConfig.guestInviteSourceOfFundingPresets
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.allPositionPresetLabels)) {
+      this.requestsConfig.allPositionPresetLabels = dedupeFieldPresetEntries(
+        x.requestsConfig.allPositionPresetLabels
+      );
+    }
+    if (Array.isArray(x.requestsConfig?.allSourceOfFundingPresetLabels)) {
+      this.requestsConfig.allSourceOfFundingPresetLabels = dedupeFieldPresetEntries(
+        x.requestsConfig.allSourceOfFundingPresetLabels
+      );
+    }
 
     this.financesConfig = {
       budgetExecutionCalculationMode: x.financesConfig?.budgetExecutionCalculationMode === 'GROSS' ? 'GROSS' : 'NET',
@@ -1260,6 +1638,13 @@ export class Configurations extends Resource {
       overdueReminderSnippets: normalizeOverdueReminderSnippets(
         x.financesConfig?.overdueReminderSnippets
       ),
+      cashDeskPettyCashLimitPln: (() => {
+        const raw = Number(x.financesConfig?.cashDeskPettyCashLimitPln);
+        if (!Number.isFinite(raw)) {
+          return DEFAULT_FINANCES_CONFIGURATIONS.cashDeskPettyCashLimitPln ?? 1000;
+        }
+        return raw >= 0 ? Math.round(raw * 100) / 100 : 1000;
+      })(),
       ksefConfig: x.financesConfig?.ksefConfig
         ? cleanKsefModuleConfiguration(x.financesConfig.ksefConfig)
         : undefined,
@@ -1374,9 +1759,12 @@ export class Configurations extends Resource {
       guestName: this.clean(inv.guestName, String),
       guestEmail: this.clean(inv.guestEmail, String),
       purpose: this.clean(inv.purpose, String),
-      position: this.clean(inv.position, String),
+      position: this.clean(inv.position, String)?.trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH) || undefined,
+      positionPresetId: this.clean(inv.positionPresetId, String)?.trim().slice(0, 100) || undefined,
       allowedRequestTypes: this.cleanArray(inv.allowedRequestTypes, String) as FinancialRequestType[],
-      defaultSourceOfFunding: this.clean(inv.defaultSourceOfFunding, String),
+      defaultSourceOfFunding:
+        this.clean(inv.defaultSourceOfFunding, String)?.trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH) || undefined,
+      defaultSourceOfFundingPresetId: this.clean(inv.defaultSourceOfFundingPresetId, String)?.trim().slice(0, 100) || undefined,
       maxAmount:
         inv.maxAmount !== undefined && inv.maxAmount !== null && inv.maxAmount !== ''
           ? Number(inv.maxAmount)
@@ -1443,6 +1831,22 @@ export class Configurations extends Resource {
     );
     this.csvExportSettings = cleanCsvExportSettings(x.csvExportSettings);
     this.bankExportSettings = cleanBankExportSettings(x.bankExportSettings);
+    this.exportOrganisationName = this.parseStrictOptionalLocalizedText(
+      x.exportOrganisationName,
+      DEFAULT_CONFIGURATIONS.exportOrganisationName
+    );
+    if (x.exportOrganisationNip === undefined || x.exportOrganisationNip === null) {
+      this.exportOrganisationNip = DEFAULT_CONFIGURATIONS.exportOrganisationNip;
+    } else {
+      const rawExportNip = String(x.exportOrganisationNip).trim();
+      this.exportOrganisationNip = rawExportNip ? (normalizeNip(rawExportNip) || rawExportNip) : '';
+    }
+    this.exportPdfFooterMode =
+      x.exportPdfFooterMode === 'ORGANISATION_NAME' ? 'ORGANISATION_NAME' : 'PAGE_NUMBERS';
+    this.exportFooterOrganisationName = this.parseStrictOptionalLocalizedText(
+      x.exportFooterOrganisationName,
+      DEFAULT_CONFIGURATIONS.exportFooterOrganisationName
+    );
   }
 
   getTermsOfServiceURL(): string {
@@ -1472,6 +1876,23 @@ export class Configurations extends Resource {
     return {
       en: this.clean(raw?.en, String, fallback?.en ?? ''),
       pl: this.clean(raw?.pl, String, fallback?.pl ?? '')
+    };
+  }
+
+  /**
+   * Preserves intentionally cleared empty strings `''` while applying defaults only when keys are missing.
+   */
+  private parseStrictOptionalLocalizedText(raw: any, fallback: LocalizedText): LocalizedText {
+    if (raw === undefined || raw === null) {
+      return { en: fallback.en, pl: fallback.pl };
+    }
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      return { en: trimmed, pl: trimmed };
+    }
+    return {
+      en: typeof raw?.en === 'string' ? raw.en.trim() : fallback.en,
+      pl: typeof raw?.pl === 'string' ? raw.pl.trim() : fallback.pl
     };
   }
 
@@ -1512,6 +1933,46 @@ export class Configurations extends Resource {
 
   getOrganisationLogo(): string {
     return this.organisationLogoURL || '';
+  }
+
+  getExportOrganisation(lang: string = 'en'): string {
+    const effectiveLang = this.forcedLanguage && this.forcedLanguage !== 'ALL' ? this.forcedLanguage : lang;
+    const targetLang = String(effectiveLang || 'en').toLowerCase().startsWith('pl') ? 'pl' : 'en';
+    const raw = (this.exportOrganisationName as any)?.[targetLang];
+    return typeof raw === 'string' ? raw.trim() : '';
+  }
+
+  getExportPdfFooterMode(): ExportPdfFooterMode {
+    return this.exportPdfFooterMode === 'ORGANISATION_NAME' ? 'ORGANISATION_NAME' : 'PAGE_NUMBERS';
+  }
+
+  getExportFooterOrganisation(lang: string = 'en'): string {
+    const effectiveLang = this.forcedLanguage && this.forcedLanguage !== 'ALL' ? this.forcedLanguage : lang;
+    const targetLang = String(effectiveLang || 'en').toLowerCase().startsWith('pl') ? 'pl' : 'en';
+    const raw = (this.exportFooterOrganisationName as any)?.[targetLang];
+    return typeof raw === 'string' ? raw.trim() : '';
+  }
+
+  getMissingDocumentExportFields(lang: string = 'en'): Array<'NAME' | 'NIP'> {
+    const missing: Array<'NAME' | 'NIP'> = [];
+    if (!this.getExportOrganisation(lang)) {
+      missing.push('NAME');
+    }
+    if (!this.exportOrganisationNip || !isValidPolishNip(this.exportOrganisationNip)) {
+      missing.push('NIP');
+    }
+    return missing;
+  }
+
+  hasCompleteDocumentExportSettings(lang: string = 'en'): boolean {
+    return this.getMissingDocumentExportFields(lang).length === 0;
+  }
+
+  getExportOrganisationWithNip(lang: string = 'en'): string {
+    if (this.getMissingDocumentExportFields(lang).length > 0) {
+      return '';
+    }
+    return `${this.getExportOrganisation(lang)} (NIP: ${formatNip(this.exportOrganisationNip)})`;
   }
 
   getRulesWarningText(lang: string = 'en'): string {
@@ -1680,6 +2141,55 @@ export class Configurations extends Resource {
       ) {
         errors.push('requestsConfig.maxFinancialAmount');
       }
+
+      const validatePresetList = (list: FieldPresetOption[] | undefined, fieldPath: string) => {
+        if (list === undefined) return;
+        if (!Array.isArray(list)) {
+          errors.push(fieldPath);
+          return;
+        }
+        if (list.length > MAX_FIELD_PRESETS_PER_LIST) {
+          errors.push(fieldPath);
+          return;
+        }
+        const seenIds = new Set<string>();
+        for (const preset of list) {
+          if (!preset || typeof preset !== 'object') {
+            errors.push(fieldPath);
+            continue;
+          }
+          if (!preset.id || typeof preset.id !== 'string' || !preset.id.trim() || seenIds.has(preset.id.trim())) {
+            errors.push(`${fieldPath}.id`);
+          } else {
+            seenIds.add(preset.id.trim());
+          }
+          const pl = typeof preset.label?.pl === 'string' ? preset.label.pl.trim() : '';
+          const en = typeof preset.label?.en === 'string' ? preset.label.en.trim() : '';
+          if ((!pl && !en) || pl.length > FIELD_PRESET_LABEL_MAX_LENGTH || en.length > FIELD_PRESET_LABEL_MAX_LENGTH) {
+            errors.push(`${fieldPath}.label`);
+          }
+          if (preset.visibility !== 'PUBLIC' && preset.visibility !== 'RESTRICTED') {
+            errors.push(`${fieldPath}.visibility`);
+          }
+          const rolePatterns = Array.isArray(preset.rolePatterns) ? preset.rolePatterns : [];
+          const usernames = Array.isArray(preset.usernames) ? preset.usernames : [];
+          if (preset.visibility === 'RESTRICTED' && rolePatterns.length === 0 && usernames.length === 0) {
+            errors.push(`${fieldPath}.rules`);
+          }
+          for (const rp of rolePatterns) {
+            if (!rp || !VALID_SECTION_ROLE_PATTERN.test(rp)) {
+              errors.push(`${fieldPath}.rolePatterns`);
+            }
+          }
+        }
+      };
+
+      validatePresetList(this.requestsConfig.positionPresets, 'requestsConfig.positionPresets');
+      validatePresetList(this.requestsConfig.sourceOfFundingPresets, 'requestsConfig.sourceOfFundingPresets');
+    }
+
+    if (this.exportOrganisationNip && !isValidPolishNip(this.exportOrganisationNip)) {
+      errors.push('exportOrganisationNip');
     }
 
     if (this.financesConfig?.firstYear !== undefined) {
@@ -1790,7 +2300,8 @@ export class Configurations extends Resource {
         closedAt: entry?.closedAt ? this.clean(entry.closedAt, String, '') : undefined,
         closedBy: entry?.closedBy ? this.clean(entry.closedBy, String, '') : undefined,
         financialStatementAttachments: this.parseClosedYearAttachments(entry?.financialStatementAttachments),
-        resolutionAttachments: this.parseClosedYearAttachments(entry?.resolutionAttachments)
+        resolutionAttachments: this.parseClosedYearAttachments(entry?.resolutionAttachments),
+        auditArchiveAttachments: this.parseClosedYearAttachments(entry?.auditArchiveAttachments)
       };
     }
     return result;

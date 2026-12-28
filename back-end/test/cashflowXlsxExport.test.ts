@@ -470,7 +470,7 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
   assert.equal(filename, 'cashflow_2026_2026-12-31_pl.xlsx');
   const wb = await loadWorkbook(buffer);
 
-  // 1. Exact 19 worksheets in exact order
+  // 1. Exact 20 worksheets in exact order
   assert.deepEqual(
     wb.worksheets.map((w) => w.name),
     [...FULL_CASHFLOW_SHEET_NAMES]
@@ -510,11 +510,12 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
   assert.equal(balWs.getRow(2).getCell(1).value, 'Pozycja');
   assert.equal(balWs.getRow(2).getCell(2).value, 'Bilans otwarcia');
   assert.match(String(balWs.getRow(4).getCell(4).value), /Bilans otwarcia: 1\u00a0000,00 EUR \(kurs NBP z dnia 31\.12\.2025: 4,2000\)/);
-  assert.equal(balWs.getRow(6).getCell(1).value, 'Łączne środki');
-  assert.equal((balWs.getRow(6).getCell(3).value as any).formula, 'SUM(C3:C5)');
-  assert.equal(balWs.getRow(7).getCell(1).value, 'Środki zarezerwowane na subkonta sekcji');
-  assert.equal(balWs.getRow(7).getCell(2).value, 1500);
-  assert.equal(balWs.getRow(7).getCell(3).value, 2000);
+  assert.equal(balWs.getRow(6).getCell(1).value, 'Kasa gotówkowa (PLN)');
+  assert.equal(balWs.getRow(7).getCell(1).value, 'Łączne środki');
+  assert.equal((balWs.getRow(7).getCell(3).value as any).formula, 'SUM(C3:C6)');
+  assert.equal(balWs.getRow(8).getCell(1).value, 'Środki zarezerwowane na subkonta sekcji');
+  assert.equal(balWs.getRow(8).getCell(2).value, 1500);
+  assert.equal(balWs.getRow(8).getCell(3).value, 2000);
 
   // 4. Niezabudżetowane przepływy has top SUMIF summary formulas & itemized oldest-first transactions below
   const ubWs = wb.getWorksheet('Niezabudżetowane przepływy')!;
@@ -533,7 +534,10 @@ test('Full cashflow XLSX exports exact 19 sheets in order, adds codes only to ca
   // 5. Dokumenty przychodów (oldest-first + USD originalCurrency PLN check + linked settlement column)
   const revDocsWs = wb.getWorksheet('Dokumenty przychodów')!;
   assert.ok(!revDocsWs.getRow(2).getCell(1).font?.italic);
-  assert.match(String(revDocsWs.getRow(2).getCell(1).value), /^Liczba dokumentów: \d+ \| Stan na dzień: 31\.12\.2026$/);
+  assert.match(
+    String(revDocsWs.getRow(2).getCell(1).value),
+    /^Liczba dokumentów: \d+ \| Stan na dzień: 31\.12\.2026$/
+  );
   assert.ok(String(revDocsWs.headerFooter?.oddFooter || '').includes('DOKUMENTY PRZYCHODÓW 2026'));
   assert.ok(String(revDocsWs.headerFooter?.oddFooter || '').includes('Strona &P z &N'));
   assert.equal(revDocsWs.getRow(3).getCell(19).value, 'Powiązane transakcje / rozliczenia');
@@ -668,7 +672,7 @@ test('Full cashflow XLSX handles empty year, historical asOfDate across subledge
     lang: 'pl'
   });
   const emptyWb = await loadWorkbook(emptyResult.buffer);
-  assert.equal(emptyWb.worksheets.length, 19);
+  assert.equal(emptyWb.worksheets.length, 20);
 
   const budget = buildSampleBudget();
   const docs = [
@@ -861,10 +865,10 @@ test('Full cashflow XLSX handles empty year, historical asOfDate across subledge
   assert.equal(crossCostWs.getRow(5).getCell(1).value, 'SUMA DOKUMENTÓW KOSZTÓW (PLN)');
   assert.equal(crossOutWs.getRow(5).getCell(1).value, 'SUMA WYDATKI PLN');
 
-  // EN & Bilingual exports: valid 19 sheet names <= 31 chars, localized headers & statuses
+  // EN & Bilingual exports: valid 20 sheet names <= 31 chars, localized headers & statuses
   for (const l of ['en', 'both'] as const) {
     const expectedNames = getFullCashflowSheetNames(l);
-    assert.equal(expectedNames.length, 19);
+    assert.equal(expectedNames.length, 20);
     assert.ok(expectedNames.every((n) => n.length <= 31));
     const lRes = await generateFullCashflowXlsxBuffer({
       year: 2026,

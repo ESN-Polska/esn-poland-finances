@@ -33,6 +33,7 @@ function buildAuthorizerUserContext(user: User): Record<string, any> {
     nickname: user.nickname,
     preferredUsername: user.preferredUsername,
     email: user.email,
+    ...(user.notificationEmail ? { notificationEmail: user.notificationEmail } : {}),
     firstName: user.firstName,
     lastName: user.lastName,
     section: user.section,
@@ -50,7 +51,11 @@ function buildAuthorizerUserContext(user: User): Record<string, any> {
     ...(user.guestInvitationId ? { guestInvitationId: user.guestInvitationId } : {}),
     ...(user.guestPurpose ? { guestPurpose: user.guestPurpose } : {}),
     ...(user.guestPosition ? { guestPosition: user.guestPosition } : {}),
+    ...(user.guestPositionPresetId ? { guestPositionPresetId: user.guestPositionPresetId } : {}),
     ...(user.guestDefaultSourceOfFunding ? { guestDefaultSourceOfFunding: user.guestDefaultSourceOfFunding } : {}),
+    ...(user.guestDefaultSourceOfFundingPresetId
+      ? { guestDefaultSourceOfFundingPresetId: user.guestDefaultSourceOfFundingPresetId }
+      : {}),
     ...(user.guestAllowedRequestTypes?.length ? { guestAllowedRequestTypes: user.guestAllowedRequestTypes } : {}),
     ...(user.guestMaxAmount !== undefined ? { guestMaxAmount: user.guestMaxAmount } : {})
   };
@@ -105,6 +110,11 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<HTTPAuthRe
     if (Array.isArray(dbUser.extendedRoles)) {
       user.extendedRoles = dbUser.extendedRoles.map((r: any) => String(r || '').trim()).filter(Boolean);
     }
+    if (typeof dbUser.notificationEmail === 'string' && dbUser.notificationEmail.trim()) {
+      user.notificationEmail = dbUser.notificationEmail.trim().toLowerCase();
+    } else if ('notificationEmail' in dbUser) {
+      user.notificationEmail = undefined;
+    }
   }
 
   const { ok, configurations } = await loadAndApplyPermissions(user);
@@ -136,6 +146,11 @@ export const handler = async (event: APIGatewayProxyEventV2): Promise<HTTPAuthRe
     if (isTokenRevokedByTimestamp(invitation.tokenRotatedAt, iat)) {
       return result;
     }
+    user.guestPurpose = invitation.purpose;
+    user.guestPosition = invitation.position;
+    user.guestPositionPresetId = invitation.positionPresetId;
+    user.guestDefaultSourceOfFunding = invitation.defaultSourceOfFunding;
+    user.guestDefaultSourceOfFundingPresetId = invitation.defaultSourceOfFundingPresetId;
   }
 
   result.isAuthorized = true;

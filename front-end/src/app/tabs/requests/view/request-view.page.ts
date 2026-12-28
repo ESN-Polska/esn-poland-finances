@@ -1,12 +1,15 @@
 import { Component, OnInit } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { AlertController, ToastController } from '@ionic/angular';
+import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { AttachmentFile, FinancialRequest } from '@models/financial-request.model';
+import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
 import { RequestsService } from '../../../services/requests.service';
+import { FinancesService } from '../../../services/finances.service';
 import { AppService } from '../../../app.service';
 import { NavigationHistoryService } from '../../../services/navigation-history.service';
 import { MediaService } from '../../../common/media.service';
+import { MergeTicketsPdfModalComponent } from '../review/merge-tickets-pdf-modal/merge-tickets-pdf-modal.component';
 import { formatIbanDisplay } from '../../../utils/bank-utils';
 import {
   buildRequestRouteCommands,
@@ -21,6 +24,8 @@ import {
 })
 export class RequestViewPage implements OnInit {
   public request?: FinancialRequest;
+  public linkedAdvance?: AdvanceRecord;
+  public linkedDelegation?: DelegationRecord;
   public isLoading = true;
   public avatarError = false;
   private loadPromise: Promise<void> | null = null;
@@ -52,9 +57,11 @@ export class RequestViewPage implements OnInit {
     private route: ActivatedRoute,
     private router: Router,
     private alertCtrl: AlertController,
+    private modalCtrl: ModalController,
     private toastCtrl: ToastController,
     private translate: TranslateService,
-    private requestsService: RequestsService,
+    public requestsService: RequestsService,
+    private financesService: FinancesService,
     private navHistory: NavigationHistoryService,
     private mediaService: MediaService,
     public appService: AppService
@@ -104,6 +111,31 @@ export class RequestViewPage implements OnInit {
         }
 
         this.request = found;
+        this.linkedAdvance = undefined;
+        this.linkedDelegation = undefined;
+        if (found.requestType === 'ADVANCE_PAYMENT' && isOwner && currentUser && !currentUser.isGuest) {
+          void this.financesService
+            .getMyAdvances()
+            .then((list) => {
+              this.linkedAdvance = (list || []).find(
+                (a) => String(a.sourceRequestId || '').trim() === String(found.requestId || '').trim()
+              );
+            })
+            .catch(() => {
+              this.linkedAdvance = undefined;
+            });
+        } else if (found.requestType === 'DELEGATION_SETTLEMENT' && isOwner && currentUser && !currentUser.isGuest) {
+          void this.financesService
+            .getMyDelegations()
+            .then((list) => {
+              this.linkedDelegation = (list || []).find(
+                (d) => String(d.sourceRequestId || '').trim() === String(found.requestId || '').trim()
+              );
+            })
+            .catch(() => {
+              this.linkedDelegation = undefined;
+            });
+        }
       } catch (err: any) {
         console.error('Failed to load request', err);
         if (err?.message?.includes('Access denied') || err?.status === 403 || err?.statusCode === 403) {
@@ -146,6 +178,18 @@ export class RequestViewPage implements OnInit {
     this.router.navigate(buildRequestRouteCommands('edit', this.request.requestId));
   }
 
+  public openAdvanceSettlement(): void {
+    if (!this.linkedAdvance) return;
+    this.router.navigate(['/t/requests/settle-advance', this.linkedAdvance.id]);
+  }
+
+  public openDelegationSettlements(): void {
+    if (!this.linkedDelegation) return;
+    this.router.navigate(['/t/requests'], {
+      queryParams: { view: 'settlements', targetId: this.linkedDelegation.id }
+    });
+  }
+
   public async confirmDeleteDraft(): Promise<void> {
     if (!this.request || !this.canDeleteDraft()) return;
 
@@ -161,9 +205,14 @@ export class RequestViewPage implements OnInit {
           text: this.translate.instant('COMMON.DELETE') || 'Delete',
           role: 'destructive',
           handler: async () => {
-            await this.requestsService.deleteDraft(this.request!.requestId);
-            await this.showToast('REQUESTS.DELETE_SUCCESS', 'success');
-            this.router.navigate(['/t/requests'], { replaceUrl: true });
+            try {
+              await this.requestsService.deleteDraft(this.request!.requestId);
+              await this.showToast('REQUESTS.DELETE_SUCCESS', 'success');
+              this.router.navigate(['/t/requests'], { replaceUrl: true });
+            } catch (err: any) {
+              const msg = err?.message || this.translate.instant('REQUESTS.DELETE_ERROR');
+              await this.showToast(msg, 'danger');
+            }
           }
         }
       ]
@@ -211,6 +260,48 @@ export class RequestViewPage implements OnInit {
       contextType: 'request',
       contextId: this.request?.requestId
     });
+  }
+
+  public getInvoiceAttachments(): AttachmentFile[] {
+    if (!this.request?.documents?.length) return [];
+    const attachments: AttachmentFile[] = [];
+    for (const doc of this.request.documents) {
+      if (doc.attachment) attachments.push(doc.attachment);
+      if (doc.proofOfPaymentAttachment) attachments.push(doc.proofOfPaymentAttachment);
+    }
+    return attachments;
+  }
+
+  public async openMergeDocumentsPdfModal(): Promise<void> {
+    const docs = this.getInvoiceAttachments();
+    if (!docs.length || !this.request) return;
+    const modal = await this.modalCtrl.create({
+      component: MergeTicketsPdfModalComponent,
+      cssClass: 'mergeTicketsPdfModal',
+      componentProps: {
+        requestId: this.request.requestId,
+        displayId: this.request.displayId,
+        tickets: docs,
+        fileKind: 'documents',
+        titleKey: 'REQUESTS.MERGE_TICKETS_PDF.DOCS_TITLE',
+        subtitleKey: 'REQUESTS.MERGE_TICKETS_PDF.DOCS_SUBTITLE'
+      }
+    });
+    await modal.present();
+  }
+
+  public async openMergeTicketsPdfModal(): Promise<void> {
+    if (!this.request?.ticketAttachments?.length) return;
+    const modal = await this.modalCtrl.create({
+      component: MergeTicketsPdfModalComponent,
+      cssClass: 'mergeTicketsPdfModal',
+      componentProps: {
+        requestId: this.request.requestId,
+        displayId: this.request.displayId,
+        tickets: this.request.ticketAttachments
+      }
+    });
+    await modal.present();
   }
 
   private async showToast(messageKey: string, color: string): Promise<void> {

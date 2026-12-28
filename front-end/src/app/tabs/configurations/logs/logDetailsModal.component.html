@@ -120,6 +120,63 @@
     </div>
   </div>
 
+  <div class="detailSection" *ngIf="emailPreview as ep">
+    <div class="detailSectionHeader">
+      <h3>{{ 'LOGS.EMAIL_PREVIEW.TITLE' | translate }}</h3>
+      <ion-button
+        *ngIf="ep.html"
+        size="small"
+        fill="outline"
+        (click)="toggleEmailHtml()"
+      >
+        {{ (showEmailHtml ? 'LOGS.EMAIL_PREVIEW.HIDE_HTML' : 'LOGS.EMAIL_PREVIEW.SHOW_HTML') | translate }}
+      </ion-button>
+    </div>
+
+    <div class="emailMetaBox">
+      <div class="emailMetaRow">
+        <span class="metaLabel">{{ 'LOGS.EMAIL_PREVIEW.TO' | translate }}</span>
+        <span class="metaValue">{{ ep.to.join(', ') || '—' }}</span>
+      </div>
+      <div class="emailMetaRow" *ngIf="ep.replyTo?.length">
+        <span class="metaLabel">{{ 'LOGS.EMAIL_PREVIEW.REPLY_TO' | translate }}</span>
+        <span class="metaValue">{{ ep.replyTo!.join(', ') }}</span>
+      </div>
+      <div class="emailMetaRow">
+        <span class="metaLabel">{{ 'LOGS.EMAIL_PREVIEW.SUBJECT' | translate }}</span>
+        <span class="metaValue"><strong>{{ ep.subject }}</strong></span>
+      </div>
+      <div class="emailMetaRow" *ngIf="ep.templateName">
+        <span class="metaLabel">{{ 'LOGS.EMAIL_PREVIEW.TEMPLATE' | translate }}</span>
+        <code class="metaCode">{{ ep.templateName }}</code>
+      </div>
+      <div class="emailMetaRow" *ngIf="ep.attachments?.length">
+        <span class="metaLabel">{{ 'LOGS.EMAIL_PREVIEW.ATTACHMENTS' | translate }}</span>
+        <div class="emailAttachmentsRow">
+          <span class="emailAttChip" *ngFor="let name of ep.attachments">{{ name }}</span>
+        </div>
+      </div>
+    </div>
+
+    <p class="emailTruncatedHint" *ngIf="ep.truncated">
+      {{ 'LOGS.EMAIL_PREVIEW.TRUNCATED_HINT' | translate }}
+    </p>
+
+    <div class="emailIframeWrap" *ngIf="ep.html && showEmailHtml">
+      <iframe
+        #emailPreviewFrame
+        class="emailPreviewFrame"
+        sandbox=""
+        referrerpolicy="no-referrer"
+        title="Email preview"
+      ></iframe>
+    </div>
+
+    <p class="emailTruncatedHint" *ngIf="!ep.html">
+      {{ 'LOGS.EMAIL_PREVIEW.NO_HTML' | translate }}
+    </p>
+  </div>
+
   <div class="detailSection" *ngIf="metadataJson">
     <h3>{{ 'LOGS.METADATA_TITLE' | translate }}</h3>
     <pre class="metadataBlock">{{ metadataJson }}</pre>

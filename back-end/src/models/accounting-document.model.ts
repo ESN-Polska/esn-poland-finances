@@ -6,6 +6,10 @@ import {
 } from './configurations.model';
 import { Currency } from './financial-request.model';
 import { normalizeTaxId } from './nip.util';
+import {
+  GrantCostAllocation,
+  normalizeGrantCostAllocations
+} from './grant-execution.util';
 import { matchesSearch, normalizeSearchText } from './search.util';
 import { matchesAmountRange } from './amount-filter.util';
 
@@ -674,6 +678,12 @@ export class DocumentRecord extends Resource {
 
   /** Multi-code splits across budget lines, meetings, and sections */
   codeAllocations: DocumentCodeAllocation[];
+  /** Parallel grant allocations (cost documents can be split differently across multiple grants) */
+  grantAllocations?: GrantCostAllocation[];
+  /** Twin NBP EUR/PLN rate for PLN->EUR conversion when allocating to EUR grants */
+  grantEurExchangeRate?: number;
+  grantEurExchangeDate?: string;
+  manualGrantEurExchangeRate?: boolean;
   attachments: DocumentAttachmentItem[];
   status: DocumentRecordStatus;
 
@@ -947,6 +957,18 @@ export class DocumentRecord extends Resource {
           };
         })
       : [];
+
+    this.grantAllocations = normalizeGrantCostAllocations(x.grantAllocations);
+    const grantRate = Number(x.grantEurExchangeRate);
+    const grantRateDate = this.clean(x.grantEurExchangeDate, String, '').trim().substring(0, 10);
+    if (Number.isFinite(grantRate) && grantRate > 0) {
+      this.grantEurExchangeRate = grantRate;
+      this.grantEurExchangeDate = grantRateDate || undefined;
+    } else {
+      this.grantEurExchangeRate = undefined;
+      this.grantEurExchangeDate = undefined;
+    }
+    this.manualGrantEurExchangeRate = Boolean(x.manualGrantEurExchangeRate);
 
     this.attachments = Array.isArray(x.attachments)
       ? x.attachments.map((att: any) => {

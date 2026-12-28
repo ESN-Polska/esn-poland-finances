@@ -31,10 +31,11 @@ import {
   InternalTransfer,
   DelegationRecord,
   AdvanceRecord,
-  computeSectionOverdueSummary
+  computeSectionOverdueSummary,
+  getSectionOriginYear
 } from '@models/subledgers.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
-import { AppPermission, resolveLocalizedAppTitles } from '@models/configurations.model';
+import { resolveLocalizedAppTitles } from '@models/configurations.model';
 import {
   computeRemainingDocumentAmountPln,
   extractDelegationLinkedTransactions,
@@ -332,14 +333,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('SECTIONS');
   }
 
   get isArchived(): boolean {
@@ -506,17 +500,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canViewDocuments(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.DOCUMENTS)
-    );
+    return this.stateService.canAccessSubtab('DOCUMENTS');
   }
 
   formatNipDisplay(nip: string): string {
@@ -841,7 +825,7 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
       const signed = amt > 0 ? -amt : 0;
       entries.push({
         kind: 'DELEGATION',
-        date: ((d.receivedDate || d.startDate) || '').substring(0, 10),
+        date: (d.receivedDate || '').substring(0, 10),
         title: [d.sequenceNumber, d.recipientName].filter(Boolean).join(' • '),
         subtitle: '',
         flowType: 'EXPENSE',
@@ -881,10 +865,12 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     return calcSectionDelegationAmount(d, sectionCode);
   }
 
-  exportSections(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+  async exportSections(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('SECTIONS')) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
     const rows = this.filteredSections;
     const activeFilters: Array<{ label: string; value: string }> = [];
     if (this.searchQuery.trim()) {
@@ -901,7 +887,9 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.SECTIONS')} (${year})`,
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `sections_${year}`,
       rows,
       activeFilters,
@@ -1781,17 +1769,24 @@ export class SectionsSubtabComponent implements OnInit, OnDestroy {
     if (event) event.stopPropagation();
     if (!this.canEdit || this.isArchived) return;
 
-    s.isActive = !s.isActive;
-    if (!s.isActive) {
-      s.deactivatedAtYear = this.stateService.activeYear;
-    } else {
-      s.deactivatedAtYear = undefined;
-    }
+    const originYr = getSectionOriginYear(s);
+    const activeYr = this.stateService.activeYear;
+    const nextActive = !s.isActive;
+    const payload = new SectionSubAccount({
+      ...s,
+      year: originYr,
+      originYear: originYr,
+      isActive: nextActive,
+      deactivatedAtYear: nextActive ? undefined : activeYr
+    });
+    s.isActive = nextActive;
+    s.deactivatedAtYear = payload.deactivatedAtYear;
 
     const loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
     await loading.present();
     try {
-      await this.financesService.saveSection(s);
+      await this.financesService.saveSection(payload, { effectiveYear: activeYr });
+      await this.loadSectionsData(activeYr, { silent: true });
       const toast = await this.toastCtrl.create({
         message: this.translate.instant('COMMON.SAVE_SUCCESS'),
         duration: 2000,

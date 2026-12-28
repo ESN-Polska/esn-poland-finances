@@ -383,7 +383,7 @@ function iterateExecutionCodeFlows(
 
   // 2. Delegations (expenses + diems split codes)
   for (const del of parsedDelegations) {
-    const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
+    const delDate = (del.settledDate || del.receivedDate || '').substring(0, 10);
     if (asOfDate && delDate && delDate > asOfDate) continue;
 
     const expAmount = getDelegationCostsAmount(del);

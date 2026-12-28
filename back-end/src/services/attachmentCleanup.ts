@@ -24,7 +24,15 @@ export interface AttachmentCleanupTables {
   requests?: string;
   subledgers?: string;
   fiscalReports?: string;
+  transactions?: string;
   configurations?: string;
+}
+
+export function transactionContainsS3Key(tx: any, s3Key: string): boolean {
+  if (!tx || !s3Key) return false;
+  if (tx.attachment?.s3Key === s3Key || tx.attachment?.ocrS3Key === s3Key) return true;
+  if (!Array.isArray(tx.attachments)) return false;
+  return tx.attachments.some((att: any) => att?.s3Key === s3Key || att?.ocrS3Key === s3Key);
 }
 
 export function requestContainsS3Key(raw: any, s3Key: string): boolean {
@@ -38,6 +46,9 @@ export function requestContainsS3Key(raw: any, s3Key: string): boolean {
   }
   if (raw.delegationFormAttachment?.s3Key === s3Key) return true;
   for (const att of raw.ticketAttachments || []) {
+    if (att?.s3Key === s3Key) return true;
+  }
+  for (const att of raw.advanceAttachments || []) {
     if (att?.s3Key === s3Key) return true;
   }
   for (const att of raw.otherReceipts || []) {
@@ -74,9 +85,29 @@ export function subledgerContainsS3Key(item: any, s3Key: string): boolean {
   for (const att of item.attachments || []) {
     if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
   }
+  for (const att of item.offerAttachments || []) {
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+  }
+  for (const att of item.contractAttachments || []) {
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+  }
+  for (const att of item.reportAttachments || []) {
+    if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+  }
   for (const m of item.months || []) {
     if (m?.plnStatementAttachment?.s3Key === s3Key || m?.plnStatementAttachment?.ocrS3Key === s3Key) return true;
     if (m?.eurStatementAttachment?.s3Key === s3Key || m?.eurStatementAttachment?.ocrS3Key === s3Key) return true;
+  }
+  const submission = item.settlementRequest?.submission;
+  if (submission && typeof submission === 'object') {
+    for (const entry of submission.items || []) {
+      for (const att of entry?.attachments || []) {
+        if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+      }
+    }
+    for (const att of submission.returnConfirmationAttachments || []) {
+      if (att?.s3Key === s3Key || att?.ocrS3Key === s3Key) return true;
+    }
   }
   return false;
 }
@@ -107,8 +138,43 @@ export function closedYearsContainS3Key(configurations: Configurations | undefin
     for (const att of entry.resolutionAttachments || []) {
       if (att?.s3Key === cleanKey) return true;
     }
+    for (const att of entry.auditArchiveAttachments || []) {
+      if (att?.s3Key === cleanKey) return true;
+    }
   }
   return false;
+}
+
+/**
+ * Returns any `auditArchiveAttachments` S3 keys that existed on a closed year in `prevConfigs`
+ * and were removed while the year remains closed in `nextConfigs`.
+ */
+export function findRemovedFrozenAuditArchiveKeys(
+  prevConfigs: Configurations | undefined,
+  nextConfigs: Configurations | undefined
+): string[] {
+  const prevClosed = prevConfigs?.financesConfig?.closedYears;
+  const nextClosed = nextConfigs?.financesConfig?.closedYears;
+  if (!prevClosed || !nextClosed) return [];
+
+  const removedKeys: string[] = [];
+  for (const [yrKey, prevEntry] of Object.entries(prevClosed)) {
+    if (!prevEntry?.isClosed) continue;
+    const nextEntry = nextClosed[yrKey];
+    if (!nextEntry?.isClosed) continue;
+    const nextKeys = new Set(
+      (nextEntry.auditArchiveAttachments || [])
+        .map((a) => String(a?.s3Key || '').replace(/^\/+/, '').trim())
+        .filter(Boolean)
+    );
+    for (const prevAtt of prevEntry.auditArchiveAttachments || []) {
+      const prevKey = String(prevAtt?.s3Key || '').replace(/^\/+/, '').trim();
+      if (prevKey && !nextKeys.has(prevKey)) {
+        removedKeys.push(prevKey);
+      }
+    }
+  }
+  return removedKeys;
 }
 
 const S3_PATH_IN_STRING_RE = /(?:documents|receipts|public-documents|images|ocr-cache)\/[^\s"'<>?#)]+/g;
@@ -194,8 +260,20 @@ export function extractRecordAttachmentItems(record: any): Array<{ s3Key?: strin
 
   for (const att of record.attachments || []) pushAtt(att);
   for (const att of record.ticketAttachments || []) pushAtt(att);
+  for (const att of record.advanceAttachments || []) pushAtt(att);
   for (const att of record.otherReceipts || []) pushAtt(att);
   for (const att of record.paymentConfirmationAttachments || []) pushAtt(att);
+  for (const att of record.offerAttachments || []) pushAtt(att);
+  for (const att of record.contractAttachments || []) pushAtt(att);
+  for (const att of record.reportAttachments || []) pushAtt(att);
+
+  const settlementSub = record.settlementRequest?.submission;
+  if (settlementSub && typeof settlementSub === 'object') {
+    for (const entry of settlementSub.items || []) {
+      for (const att of entry?.attachments || []) pushAtt(att);
+    }
+    for (const att of settlementSub.returnConfirmationAttachments || []) pushAtt(att);
+  }
 
   for (const doc of record.documents || []) {
     pushAtt(doc?.attachment);
@@ -220,6 +298,15 @@ export function extractRecordAttachmentItems(record: any): Array<{ s3Key?: strin
     record.rulesFileURL !== undefined ||
     record.delegationSettlementSheetURL !== undefined;
   if (isConfigRecord) {
+    const closedYears = record.financesConfig?.closedYears;
+    if (closedYears && typeof closedYears === 'object') {
+      for (const entry of Object.values(closedYears) as any[]) {
+        if (!entry || typeof entry !== 'object') continue;
+        for (const att of entry.financialStatementAttachments || []) pushAtt(att);
+        for (const att of entry.resolutionAttachments || []) pushAtt(att);
+        for (const att of entry.auditArchiveAttachments || []) pushAtt(att);
+      }
+    }
     for (const s3Path of collectStringS3Paths(record)) {
       items.push({ s3Key: s3Path });
     }
@@ -294,6 +381,7 @@ export async function cleanupUnreferencedAttachmentsFromS3(params: {
   excludeRequestId?: string;
   excludeSubledgerId?: string;
   excludeFiscalReportId?: string;
+  excludeTransactionId?: string;
 }): Promise<string[]> {
   const { groups, allCandidateKeys } = collectCandidateAttachmentGroups(params.attachments, params.stage);
   if (groups.length === 0 || allCandidateKeys.size === 0) {
@@ -320,13 +408,15 @@ export async function cleanupUnreferencedAttachmentsFromS3(params: {
   let requests: any[];
   let subledgers: any[];
   let fiscalReports: any[];
+  let transactions: any[];
   try {
-    [docs, inboxItems, requests, subledgers, fiscalReports] = await Promise.all([
+    [docs, inboxItems, requests, subledgers, fiscalReports, transactions] = await Promise.all([
       scanTable(params.tables.documents),
       scanTable(params.tables.documentInbox),
       scanTable(params.tables.requests),
       scanTable(params.tables.subledgers),
-      scanTable(params.tables.fiscalReports)
+      scanTable(params.tables.fiscalReports),
+      scanTable(params.tables.transactions)
     ]);
   } catch (err) {
     console.warn('Aborting S3 attachment cleanup because reference check scan failed', err);
@@ -352,6 +442,9 @@ export async function cleanupUnreferencedAttachmentsFromS3(params: {
       ) ||
       fiscalReports.some(
         (f) => (!params.excludeFiscalReportId || f?.id !== params.excludeFiscalReportId) && fiscalReportContainsS3Key(f, key)
+      ) ||
+      transactions.some(
+        (t) => (!params.excludeTransactionId || t?.id !== params.excludeTransactionId) && transactionContainsS3Key(t, key)
       )
     ) {
       referencedKeys.add(key);
@@ -408,6 +501,7 @@ export async function cleanupRemovedAttachmentsFromS3(params: {
   excludeRequestId?: string;
   excludeSubledgerId?: string;
   excludeFiscalReportId?: string;
+  excludeTransactionId?: string;
 }): Promise<string[]> {
   if (!params.prevRecord) return [];
   const prevAttachments = extractRecordAttachmentItems(params.prevRecord);
@@ -442,7 +536,8 @@ export async function cleanupRemovedAttachmentsFromS3(params: {
     excludeInboxItemId: params.excludeInboxItemId,
     excludeRequestId: params.excludeRequestId,
     excludeSubledgerId: params.excludeSubledgerId,
-    excludeFiscalReportId: params.excludeFiscalReportId
+    excludeFiscalReportId: params.excludeFiscalReportId,
+    excludeTransactionId: params.excludeTransactionId
   });
 }
 
@@ -470,12 +565,13 @@ export async function collectAllReferencedS3Keys(params: {
     return Array.isArray(res) ? res : [];
   };
 
-  const [docs, inboxItems, requests, subledgers, fiscalReports] = await Promise.all([
+  const [docs, inboxItems, requests, subledgers, fiscalReports, transactions] = await Promise.all([
     scanTable(params.tables.documents),
     scanTable(params.tables.documentInbox),
     scanTable(params.tables.requests),
     scanTable(params.tables.subledgers),
-    scanTable(params.tables.fiscalReports)
+    scanTable(params.tables.fiscalReports),
+    scanTable(params.tables.transactions)
   ]);
 
   const referenced = new Set<string>();
@@ -499,6 +595,7 @@ export async function collectAllReferencedS3Keys(params: {
   for (const r of requests) addRecordKeys(r);
   for (const s of subledgers) addRecordKeys(s);
   for (const f of fiscalReports) addRecordKeys(f);
+  for (const t of transactions) addRecordKeys(t);
 
   return referenced;
 }

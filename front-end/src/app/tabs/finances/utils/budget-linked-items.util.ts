@@ -638,7 +638,7 @@ export function buildBudgetLinkedItems(params: BuildBudgetLinkedItemsParams): Bu
       kind: 'DELEGATION',
       includedInExecution: true,
       flowType: 'EXPENSE',
-      date: (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10),
+      date: (del.settledDate || del.receivedDate || '').substring(0, 10),
       title: delTitle,
       subtitle: [formatDelegationPurpose(del), ...matchedParts].filter(Boolean).join(' • '),
       matchedCode: delMatchedCodes[0],

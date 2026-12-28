@@ -7,7 +7,6 @@ import { CdkDragDrop, moveItemInArray } from '@angular/cdk/drag-drop';
 import { FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { fetchNbpRateBeforeDate } from '../../../../utils/nbp-currency.util';
-import { parseLocaleNumber } from '../../../../utils/number-utils';
 import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import {
@@ -54,6 +53,8 @@ import {
 import {
   CurrentBankBalances,
   computeCurrentBankBalances,
+  computeSectionReservesBalance,
+  computeSectionReservesStartingBalance,
   computeUnbudgetedCashFlows,
   fetchNbpEurRateBeforeToday
 } from './budget-export.util';
@@ -101,17 +102,6 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   selectedTypeFilter: 'ALL' | 'REVENUE' | 'EXPENSE' = 'ALL';
   highlightedLineCode: string | null = null;
   highlightedLineType: BudgetLineType | null = null;
-
-  isEditingOpeningBalances: boolean = false;
-  isLoadingNbpRate: boolean = false;
-  editingOpeningBalances = {
-    bankPln: 0,
-    bankEur: 0,
-    bankEurInPln: 0,
-    eurExchangeRate: 0,
-    eurExchangeDate: '',
-    termDepositsPln: 0
-  };
 
   cachedTxs: BankTransactionRecord[] = [];
   cachedDeposits: TermDeposit[] = [];
@@ -370,8 +360,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       financesService: this.financesService,
       isLoading: () => this.loading,
       canSilentReload: () =>
-        !this.isEditingOpeningBalances &&
-        (!this.isDesktopWorkspaceOpen || !this.activeBudgetDrawerEditor?.hasUnsavedChanges()),
+        !this.isDesktopWorkspaceOpen || !this.activeBudgetDrawerEditor?.hasUnsavedChanges(),
       onYearChanged: (year, prevYear) => {
         if (prevYear !== null) {
           this.saveViewState(prevYear);
@@ -590,14 +579,10 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         this.financesService.getTransactions(year, forceRefresh ? { forceRefresh: true } : undefined).catch(() => []),
         this.financesService.getDeposits(year, forceRefresh ? { forceRefresh: true } : undefined).catch(() => []),
         fetchNbpEurRateBeforeToday().catch(() => null),
-        this.financesService.getSections(year, { skipExecution: true }).catch(() => []),
-        this.financesService.getMeetings(year, { skipExecution: true }).catch(() => []),
-        this.fetchNbpEurRateForYear(year).catch(() => null)
+        this.financesService.getSections(year).catch(() => []),
+        this.financesService.getMeetings(year, { skipExecution: true }).catch(() => [])
       ]);
       if (seq !== this.loadSeq) return;
-      if (silent && this.isEditingOpeningBalances) {
-        return;
-      }
       if (silent && this.isAmending) {
         this.budget = budget;
         this.cachedTxs = txs || [];
@@ -684,7 +669,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
       year,
       title: {
         pl: `Budżet ${orgPl} ${year}`,
-        en: `${orgEn} Annual Budget ${year}`
+        en: `${orgEn} Budget ${year}`
       },
       status: 'DRAFT',
       categories: [],
@@ -692,8 +677,11 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     });
     newBudget.recalculateTotals();
 
+    const existingTargetBudget = await this.financesService.getBudget(year, { forceRefresh: true }).catch(() => null);
     const nbp = await this.fetchNbpEurRateForYear(year);
-    if (nbp) {
+    if (existingTargetBudget?.openingBalances) {
+      newBudget.openingBalances = JSON.parse(JSON.stringify(existingTargetBudget.openingBalances));
+    } else if (nbp) {
       newBudget.openingBalances.eurExchangeRate = nbp.rate;
       newBudget.openingBalances.eurExchangeDate = nbp.date;
     }
@@ -785,6 +773,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
           : undefined
       }));
 
+      const existingTargetBudget = await this.financesService.getBudget(targetYear, { forceRefresh: true }).catch(() => null);
       const nbp = await this.fetchNbpEurRateForYear(targetYear);
       const orgPl = this.app.getBudgetOrganisation('pl');
       const orgEn = this.app.getBudgetOrganisation('en');
@@ -793,24 +782,27 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         year: targetYear,
         title: {
           pl: `Budżet ${orgPl} ${targetYear}`,
-          en: `${orgEn} Annual Budget ${targetYear}`
+          en: `${orgEn} Budget ${targetYear}`
         },
         status: 'DRAFT',
         resolutionNumber: '',
         adoptedDate: '',
         currency: 'PLN',
         categories: clonedCategories,
-        openingBalances: {
-          bankPln: 0,
-          bankPlnStartingBalance: 0,
-          bankEurStartingBalance: 0,
-          bankEurInPln: 0,
-          eurExchangeRate: nbp?.rate || 0,
-          eurExchangeDate: nbp?.date || '',
-          termDepositsPln: 0,
-          termDepositsStartingBalance: 0,
-          totalOpeningBalance: 0
-        },
+        openingBalances: existingTargetBudget?.openingBalances
+          ? JSON.parse(JSON.stringify(existingTargetBudget.openingBalances))
+          : {
+              bankPln: 0,
+              bankPlnStartingBalance: 0,
+              bankEurStartingBalance: 0,
+              bankEurInPln: 0,
+              eurExchangeRate: nbp?.rate || 0,
+              eurExchangeDate: nbp?.date || '',
+              termDepositsPln: 0,
+              termDepositsStartingBalance: 0,
+              cashDeskPln: 0,
+              totalOpeningBalance: 0
+            },
         amendments: []
       });
 
@@ -948,33 +940,41 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
         ? Math.round(bEur * rate * 100) / 100
         : (this.budget.openingBalances.bankEurInPln || 0);
 
-      this.editingOpeningBalances = {
-        bankPln: this.budget.openingBalances.bankPln || this.budget.openingBalances.bankPlnStartingBalance || 0,
-        bankEur: bEur,
-        bankEurInPln: bEurInPln,
-        eurExchangeRate: rate,
-        eurExchangeDate: date,
-        termDepositsPln: this.budget.openingBalances.termDepositsPln || this.budget.openingBalances.termDepositsStartingBalance || 0
-      };
-
       if (rate) {
         this.budget.openingBalances.eurExchangeRate = rate;
         this.budget.openingBalances.eurExchangeDate = date;
         this.budget.openingBalances.bankEurInPln = bEurInPln;
-        this.budget.openingBalances.totalOpeningBalance =
-          (this.budget.openingBalances.bankPln || 0) + bEurInPln + (this.budget.openingBalances.termDepositsPln || 0);
       }
+      this.budget.openingBalances.totalOpeningBalance =
+        Math.round(
+          ((this.budget.openingBalances.bankPln || 0) +
+            bEurInPln +
+            (this.budget.openingBalances.termDepositsPln || 0) +
+            (this.budget.openingBalances.cashDeskPln || 0)) * 100
+        ) / 100;
     }
     this.recomputeCurrentBalances();
   }
 
   recomputeCurrentBalances(): void {
     if (this.budget) {
+      const yr = this.budget.year || this.stateService.activeYear;
+      const sectionReservesPln =
+        this.cachedSections.length > 0
+          ? computeSectionReservesBalance(yr, this.cachedSections)
+          : (this.budget.openingBalances?.sectionReservesStartingBalance ?? 0);
+      const sectionReservesOpeningPln =
+        this.cachedSections.length > 0
+          ? computeSectionReservesStartingBalance(yr, this.cachedSections)
+          : (this.budget.openingBalances?.sectionReservesStartingBalance ?? 0);
       this.currentBalances = computeCurrentBankBalances(
         this.budget,
         this.cachedTxs,
         this.cachedDeposits,
-        this.cachedCurrentNbpRate
+        this.cachedCurrentNbpRate,
+        undefined,
+        sectionReservesPln,
+        sectionReservesOpeningPln
       );
     } else {
       this.currentBalances = null;
@@ -982,38 +982,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
-  }
-
-  get isOpeningBalancesLocked(): boolean {
-    if (this.budget?.openingBalances?.isLocked !== undefined) {
-      return Boolean(this.budget.openingBalances.isLocked);
-    }
-    return Boolean(
-      this.budget?.openingBalances?.totalOpeningBalance &&
-      this.budget.openingBalances.totalOpeningBalance > 0
-    );
-  }
-
-  get canModifyConfigurations(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES) ||
-      user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS)
-    );
-  }
-
-  goToConfigurationsFinances(): void {
-    this.app.goTo(['/t/configurations'], { queryParams: { section: 'FINANCES' } });
+    return this.stateService.canEditSubtab('BUDGET');
   }
 
   get isArchived(): boolean {
@@ -1194,8 +1163,8 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
     const yr = this.budget?.year || this.stateService.activeYear;
 
     const saved = isEn ? this.budget?.title?.en : this.budget?.title?.pl;
-    if (!saved || saved.includes('Annual Budget') || saved.startsWith('Budżet ')) {
-      return isEn ? `${orgEn} Annual Budget ${yr}` : `Budżet ${orgPl} ${yr}`;
+    if (!saved || saved.includes('Annual Budget') || saved.endsWith(` Budget ${yr}`) || saved.startsWith('Budżet ')) {
+      return isEn ? `${orgEn} Budget ${yr}` : `Budżet ${orgPl} ${yr}`;
     }
     return saved;
   }
@@ -1991,7 +1960,6 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   private fetchedPrevChartsYear: number | null = null;
 
   toggleOpeningBalances(): void {
-    if (this.isEditingOpeningBalances) return;
     this.showOpeningBalances = !this.showOpeningBalances;
   }
 
@@ -3851,7 +3819,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   }
 
   async openExportAmendmentDraftModal(): Promise<void> {
-    if (!this.budget || !this.stateService.canExport) return;
+    if (!this.budget || !(this.stateService.canExportSubtab('BUDGET') || this.stateService.canExportSubtab('LINKS'))) return;
     const modal = await this.modalCtrl.create({
       component: BudgetExportModalComponent,
       componentProps: {
@@ -3937,7 +3905,7 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
   // ==========================================
 
   async openExportModal(): Promise<void> {
-    if (!this.budget || !this.stateService.canExport) return;
+    if (!this.budget || !(this.stateService.canExportSubtab('BUDGET') || this.stateService.canExportSubtab('LINKS'))) return;
     const modal = await this.modalCtrl.create({
       component: BudgetExportModalComponent,
       componentProps: {
@@ -4428,77 +4396,6 @@ export class BudgetSubtabComponent implements OnInit, OnDestroy {
 
   async fetchNbpEurRateForYear(year: number): Promise<{ rate: number; date: string } | null> {
     return fetchNbpRateBeforeDate('EUR', `${year}-01-01`);
-  }
-
-  async startEditingOpeningBalances(): Promise<void> {
-    if (!this.canEdit || !this.budget || this.isArchived) return;
-    if (this.isOpeningBalancesLocked) {
-      const toast = await this.toastCtrl.create({
-        message: this.translate.instant('FINANCES.BUDGET.OPENING_BALANCES_LOCKED_TOOLTIP'),
-        duration: 3500,
-        color: 'warning'
-      });
-      await toast.present();
-      return;
-    }
-    this.showOpeningBalances = true;
-    this.isEditingOpeningBalances = true;
-    if (this.budget) {
-      this.isLoadingNbpRate = true;
-      try {
-        const nbp = await this.fetchNbpEurRateForYear(this.budget.year);
-        if (nbp) {
-          this.editingOpeningBalances.eurExchangeRate = nbp.rate;
-          this.editingOpeningBalances.eurExchangeDate = nbp.date;
-          this.onEurAmountChange();
-        }
-      } finally {
-        this.isLoadingNbpRate = false;
-      }
-    }
-  }
-
-  onEurAmountChange(): void {
-    const bEur = parseLocaleNumber(this.editingOpeningBalances.bankEur) || 0;
-    const rate = this.editingOpeningBalances.eurExchangeRate || 0;
-    if (rate > 0) {
-      this.editingOpeningBalances.bankEurInPln = Math.round(bEur * rate * 100) / 100;
-    }
-  }
-
-  cancelEditingOpeningBalances(): void {
-    this.isEditingOpeningBalances = false;
-    this.initOpeningBalancesState();
-  }
-
-  async saveOpeningBalances(): Promise<void> {
-    if (!this.canEdit || !this.budget || this.isArchived) return;
-    const bPln = parseLocaleNumber(this.editingOpeningBalances.bankPln) || 0;
-    const bEur = parseLocaleNumber(this.editingOpeningBalances.bankEur) || 0;
-    const rate = this.editingOpeningBalances.eurExchangeRate || 0;
-    const date = this.editingOpeningBalances.eurExchangeDate || '';
-    const bEurInPln = rate > 0 ? Math.round(bEur * rate * 100) / 100 : (parseLocaleNumber(this.editingOpeningBalances.bankEurInPln) || 0);
-    const dep = parseLocaleNumber(this.editingOpeningBalances.termDepositsPln) || 0;
-
-    this.budget.openingBalances = {
-      ...this.budget.openingBalances,
-      bankPln: bPln,
-      bankPlnStartingBalance: bPln,
-      bankEurStartingBalance: bEur,
-      bankEurInPln: bEurInPln,
-      eurExchangeRate: rate,
-      eurExchangeDate: date,
-      termDepositsPln: dep,
-      termDepositsStartingBalance: dep,
-      totalOpeningBalance: bPln + bEurInPln + dep,
-      isLocked: true,
-      lockedAt: new Date().toISOString(),
-      lockedBy: this.app.currentUser?.userId || ''
-    };
-    this.budget.recalculateTotals();
-    await this.saveBudgetChanges();
-    this.recomputeCurrentBalances();
-    this.isEditingOpeningBalances = false;
   }
 
   private async saveBudgetChanges(

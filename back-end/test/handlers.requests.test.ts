@@ -10,7 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handler as requestsHandler } from '../src/handlers/requests';
 import { AppPermission } from '../src/models/configurations.model';
-import { getUserUploadOwnerTag } from '../src/services/attachmentCleanup';
+import { getUserUploadOwnerTag, requestContainsS3Key } from '../src/services/attachmentCleanup';
 
 function seedRequestsFixture(env: MockAwsEnvironment) {
   env.seedTable(TEST_TABLES.configurations, [
@@ -571,6 +571,563 @@ test('[REG-05 / REM-04 / REM-10] Legacy receipts/ preserved on PATCH, PAYOUTS ca
       })
     );
     assert.equal(fxMismatch.statusCode, 400);
+  } finally {
+    env.restore();
+  }
+});
+
+test('POST / PATCH /requests enforces preset visibility rules for newly chosen preset IDs', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-06-01T10:00:00.000Z',
+        guestAccessEnabled: true,
+        requestsConfig: {
+          maxDocumentsPerRequest: 30,
+          maxFinancialAmount: 10000000,
+          positionPresets: [
+            {
+              id: 'pos-public',
+              label: { pl: 'Członek', en: 'Member' },
+              enabled: true,
+              visibility: 'PUBLIC'
+            }
+          ],
+          sourceOfFundingPresets: [
+            {
+              id: 'fund-restricted',
+              label: { pl: 'Fundusz ZK', en: 'NB Fund' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: ['PL:country-treasurer'],
+              usernames: []
+            }
+          ]
+        },
+        guestInvitations: [
+          {
+            id: 'inv-locked',
+            guestName: 'Locked Guest',
+            guestEmail: 'locked@example.com',
+            purpose: 'Event',
+            defaultSourceOfFunding: 'Fundusz ZK',
+            defaultSourceOfFundingPresetId: 'fund-restricted',
+            allowedRequestTypes: ['INVOICE_REIMBURSEMENT'],
+            status: 'ACTIVE',
+            isMultiUse: true,
+            createdAt: '2026-06-01T10:00:00.000Z',
+            expiresAt: '2099-01-01T00:00:00.000Z',
+            createdBy: 'admin-1'
+          }
+        ]
+      }
+    ]);
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'regular-user',
+        email: 'regular@esn.pl',
+        firstName: 'Regular',
+        lastName: 'User',
+        roles: ['section-active_member'],
+        extendedRoles: ['PL-WAR-SGH:section-active_member']
+      },
+      {
+        userId: 'guest-locked',
+        email: 'locked@example.com',
+        firstName: 'Locked',
+        lastName: 'Guest',
+        isGuest: true,
+        guestInvitationId: 'inv-locked',
+        guestDefaultSourceOfFunding: 'Fundusz ZK',
+        guestDefaultSourceOfFundingPresetId: 'fund-restricted',
+        guestAllowedRequestTypes: ['INVOICE_REIMBURSEMENT'],
+        roles: ['GUEST']
+      }
+    ]);
+
+    // Regular user trying to spoof RESTRICTED funding preset ID gets 403
+    const spoofed = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'regular-user', email: 'regular@esn.pl' },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Członek',
+          positionPresetId: 'pos-public',
+          sourceOfFunding: 'Fundusz ZK',
+          sourceOfFundingPresetId: 'fund-restricted',
+          documents: []
+        }
+      })
+    );
+    assert.equal(spoofed.statusCode, 403);
+    assert.ok(String(spoofed.body.message || '').includes('sourceOfFunding preset'));
+
+    // Guest with that exact locked preset ID on their invitation succeeds,
+    // and spoofed sourceOfFunding / sourceOfFundingPresetId is overwritten with the locked invite value
+    const guestAllowed = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: {
+          userId: 'guest-locked',
+          email: 'locked@example.com',
+          isGuest: true,
+          guestInvitationId: 'inv-locked',
+          guestDefaultSourceOfFundingPresetId: 'fund-restricted'
+        },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Trainer',
+          sourceOfFunding: 'SPOOFED FUNDING',
+          sourceOfFundingPresetId: 'pos-public',
+          documents: []
+        }
+      })
+    );
+    assert.ok(guestAllowed.statusCode === 200 || guestAllowed.statusCode === 201);
+    assert.equal(guestAllowed.body.sourceOfFunding, 'Fundusz ZK');
+    assert.equal(guestAllowed.body.sourceOfFundingPresetId, 'fund-restricted');
+  } finally {
+    env.restore();
+  }
+});
+
+test('ADVANCE_PAYMENT supports optional advanceAttachments with S3 ownership check, presigning, and cleanup protection', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-06-01T10:00:00.000Z',
+        administratorsIds: ['admin-1']
+      }
+    ]);
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'adv-user',
+        email: 'adv@esn.pl',
+        firstName: 'Advance',
+        lastName: 'User',
+        roles: ['section-active_member'],
+        extendedRoles: ['PL-WAR-SGH:section-active_member']
+      }
+    ]);
+
+    const ownerTag = getUserUploadOwnerTag('adv-user');
+    const foreignTag = getUserUploadOwnerTag('other-user');
+    const ownKey = `documents/dev/u_${ownerTag}/kosztorys.xlsx`;
+    const foreignKey = `documents/dev/u_${foreignTag}/stolen.pdf`;
+
+    // Reject foreign S3 key in advanceAttachments
+    const rejected = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'adv-user', email: 'adv@esn.pl' },
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          requestedAmountPLN: 500,
+          explanationAndBudget: 'Training materials',
+          advanceAttachments: [
+            {
+              fileId: 'f-foreign',
+              fileName: 'stolen.pdf',
+              fileSize: 1234,
+              contentType: 'application/pdf',
+              s3Key: foreignKey
+            }
+          ]
+        }
+      })
+    );
+    assert.equal(rejected.statusCode, 403);
+
+    // Accept owner S3 key in advanceAttachments
+    const created = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'adv-user', email: 'adv@esn.pl' },
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          requestedAmountPLN: 500,
+          explanationAndBudget: 'Training materials',
+          advanceAttachments: [
+            {
+              fileId: 'f-own',
+              fileName: 'kosztorys.xlsx',
+              fileSize: 4096,
+              contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+              s3Key: ownKey
+            }
+          ]
+        }
+      })
+    );
+    assert.ok(created.statusCode === 200 || created.statusCode === 201);
+    assert.equal(created.body.advanceAttachments.length, 1);
+    assert.equal(created.body.advanceAttachments[0].s3Key, ownKey);
+    assert.equal(requestContainsS3Key(created.body, ownKey), true);
+    assert.equal(requestContainsS3Key(created.body, foreignKey), false);
+
+    // GET refreshes signed URL for advanceAttachments
+    const fetched = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: `/requests/${encodeURIComponent(created.body.requestId)}`,
+        pathParameters: { id: created.body.requestId },
+        user: { userId: 'adv-user', email: 'adv@esn.pl' }
+      })
+    );
+    assert.equal(fetched.statusCode, 200);
+    assert.equal(fetched.body.advanceAttachments.length, 1);
+    assert.ok(typeof fetched.body.advanceAttachments[0].url === 'string' && fetched.body.advanceAttachments[0].url.length > 0);
+  } finally {
+    env.restore();
+  }
+});
+
+test('GET /requests resolves userNotificationEmail from user profile without persisting it', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedRequestsFixture(env);
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'u-custom-email',
+        email: 'primary@esn.pl',
+        notificationEmail: 'Private.Alerts@Gmail.com',
+        roles: ['section-active_member']
+      },
+      {
+        userId: 'u-default-email',
+        email: 'default@esn.pl',
+        roles: ['section-active_member']
+      },
+      {
+        userId: 'guest_notif_test',
+        email: 'guest@example.com',
+        notificationEmail: 'should-ignore@example.com',
+        isGuest: true,
+        roles: ['GUEST']
+      },
+      {
+        userId: 'req-mgr',
+        email: 'reqmgr@esn.pl',
+        roles: [],
+        permissions: [AppPermission.REQUESTS.VIEW_ALL, AppPermission.REQUESTS.MANAGE]
+      }
+    ]);
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: '1/2026',
+        year: 2026,
+        sequenceNumber: 1,
+        requestType: 'ADVANCE_PAYMENT',
+        status: 'APPROVED',
+        userId: 'u-custom-email',
+        userEmail: 'primary@esn.pl',
+        userNotificationEmail: 'stale@old.example',
+        currency: 'PLN',
+        requestedAmountPLN: 100,
+        createdAt: '2026-06-01T10:00:00.000Z'
+      },
+      {
+        requestId: '2/2026',
+        year: 2026,
+        sequenceNumber: 2,
+        requestType: 'DELEGATION_SETTLEMENT',
+        status: 'APPROVED',
+        userId: 'u-default-email',
+        userEmail: 'default@esn.pl',
+        currency: 'PLN',
+        delegationTotalAmount: 200,
+        createdAt: '2026-06-02T10:00:00.000Z'
+      },
+      {
+        requestId: '3/2026',
+        year: 2026,
+        sequenceNumber: 3,
+        requestType: 'INVOICE_REIMBURSEMENT',
+        status: 'APPROVED',
+        userId: 'guest_notif_test',
+        userEmail: 'guest@example.com',
+        isGuest: true,
+        currency: 'PLN',
+        documents: [],
+        createdAt: '2026-06-03T10:00:00.000Z'
+      }
+    ]);
+
+    const managerActor = {
+      userId: 'req-mgr',
+      email: 'reqmgr@esn.pl',
+      permissions: [AppPermission.REQUESTS.VIEW_ALL, AppPermission.REQUESTS.MANAGE]
+    };
+
+    const allRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests',
+        queryStringParameters: { all: 'true' },
+        user: managerActor
+      })
+    );
+    assert.equal(allRes.statusCode, 200);
+    const byId = new Map<string, any>((allRes.body as any[]).map((r) => [r.requestId, r]));
+    assert.equal(byId.get('1/2026').userNotificationEmail, 'private.alerts@gmail.com');
+    assert.equal(byId.get('2/2026').userNotificationEmail, 'default@esn.pl');
+    assert.equal(byId.get('3/2026').userNotificationEmail, undefined);
+
+    const singleRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/1%2F2026',
+        pathParameters: { id: '1/2026' },
+        user: managerActor
+      })
+    );
+    assert.equal(singleRes.statusCode, 200);
+    assert.equal(singleRes.body.userNotificationEmail, 'private.alerts@gmail.com');
+
+    // VIEW_ALL-only / auditor users do NOT receive userNotificationEmail
+    const viewerOnlyActor = {
+      userId: 'req-viewer',
+      email: 'viewer@esn.pl',
+      permissions: [AppPermission.REQUESTS.VIEW_ALL, AppPermission.REQUESTS.EXPORT]
+    };
+    const viewerAllRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests',
+        queryStringParameters: { all: 'true' },
+        user: viewerOnlyActor
+      })
+    );
+    assert.equal(viewerAllRes.statusCode, 200);
+    const viewerById = new Map<string, any>((viewerAllRes.body as any[]).map((r) => [r.requestId, r]));
+    assert.equal(viewerById.get('1/2026').userNotificationEmail, undefined);
+
+    const viewerSingleRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/1%2F2026',
+        pathParameters: { id: '1/2026' },
+        user: viewerOnlyActor
+      })
+    );
+    assert.equal(viewerSingleRes.statusCode, 200);
+    assert.equal(viewerSingleRes.body.userNotificationEmail, undefined);
+
+    // Owner still receives own resolved userNotificationEmail
+    const ownerSingleRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/1%2F2026',
+        pathParameters: { id: '1/2026' },
+        user: { userId: 'u-custom-email', email: 'primary@esn.pl' }
+      })
+    );
+    assert.equal(ownerSingleRes.statusCode, 200);
+    assert.equal(ownerSingleRes.body.userNotificationEmail, 'private.alerts@gmail.com');
+
+    // Spoofed userNotificationEmail in POST body is not persisted
+    const created = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: { userId: 'u-custom-email', email: 'primary@esn.pl' },
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          requestedAmountPLN: 50,
+          userNotificationEmail: 'spoofed@evil.example'
+        }
+      })
+    );
+    assert.ok(created.statusCode === 200 || created.statusCode === 201);
+    const stored = env.getItem(TEST_TABLES.requests, created.body.requestId);
+    assert.equal(stored.userNotificationEmail, undefined);
+
+    // Default GET /requests (own list) resolves userNotificationEmail
+    const defaultListRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests',
+        user: { userId: 'u-custom-email', email: 'primary@esn.pl' }
+      })
+    );
+    assert.equal(defaultListRes.statusCode, 200);
+    const listedOwn = (defaultListRes.body as any[]).find((r) => r.requestId === '1/2026');
+    assert.ok(listedOwn);
+    assert.equal(listedOwn.userNotificationEmail, 'private.alerts@gmail.com');
+
+    // PATCH /requests/{id} resolves userNotificationEmail in response
+    const patchNotifRes = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: '/requests/1%2F2026',
+        pathParameters: { id: '1/2026' },
+        user: managerActor,
+        body: { adminRemarks: 'Checked email resolution' }
+      })
+    );
+    assert.equal(patchNotifRes.statusCode, 200);
+    assert.equal(patchNotifRes.body.userNotificationEmail, 'private.alerts@gmail.com');
+  } finally {
+    env.restore();
+  }
+});
+
+test('GET /requests/{id} signs otherReceipts S3 keys and getFreshAuthenticatedUser preserves live guest preset IDs over stale DB user values', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    const appTag = getUserUploadOwnerTag('del-owner');
+    const receiptKey = `documents/dev/u_${appTag}/other_taxi.pdf`;
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-06-01T10:00:00.000Z',
+        guestAccessEnabled: true,
+        requestsConfig: {
+          maxDocumentsPerRequest: 30,
+          maxFinancialAmount: 10000000,
+          positionPresets: [
+            {
+              id: 'pos-live',
+              label: { pl: 'Prelegent', en: 'Speaker' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: ['PL:country-treasurer'],
+              usernames: []
+            }
+          ],
+          sourceOfFundingPresets: [
+            {
+              id: 'fund-live',
+              label: { pl: 'Grant', en: 'Grant' },
+              enabled: true,
+              visibility: 'RESTRICTED',
+              rolePatterns: ['PL:country-treasurer'],
+              usernames: []
+            }
+          ]
+        },
+        guestInvitations: [
+          {
+            id: 'inv-preset-live',
+            guestName: 'Preset Guest',
+            guestEmail: 'presetguest@example.com',
+            purpose: 'Event',
+            position: 'Prelegent',
+            positionPresetId: 'pos-live',
+            defaultSourceOfFunding: 'Grant',
+            defaultSourceOfFundingPresetId: 'fund-live',
+            allowedRequestTypes: ['INVOICE_REIMBURSEMENT'],
+            status: 'ACTIVE',
+            isMultiUse: true,
+            expiresAt: '2099-01-01T00:00:00.000Z'
+          }
+        ]
+      }
+    ]);
+    env.seedTable(TEST_TABLES.users, [
+      { userId: 'del-owner', email: 'del@esn.pl', roles: ['section-active_member'] },
+      {
+        userId: 'guest-preset-live',
+        email: 'presetguest@example.com',
+        isGuest: true,
+        guestInvitationId: 'inv-preset-live',
+        // Stale older preset IDs stored in DB user record
+        guestPositionPresetId: 'pos-stale',
+        guestDefaultSourceOfFundingPresetId: 'fund-stale',
+        roles: ['GUEST']
+      }
+    ]);
+    env.seedTable(TEST_TABLES.requests, [
+      {
+        requestId: '77/2026',
+        year: 2026,
+        sequenceNumber: 77,
+        requestType: 'DELEGATION_SETTLEMENT',
+        status: 'SUBMITTED',
+        userId: 'del-owner',
+        userEmail: 'del@esn.pl',
+        currency: 'PLN',
+        otherReceipts: [{ fileId: 'or1', fileName: 'other_taxi.pdf', s3Key: receiptKey }],
+        createdAt: '2026-06-01T10:00:00.000Z'
+      }
+    ]);
+
+    // 1. otherReceipts S3 keys are signed on GET /requests/{id}
+    const fetched = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/requests/77%2F2026',
+        pathParameters: { id: '77/2026' },
+        user: { userId: 'del-owner', email: 'del@esn.pl' }
+      })
+    );
+    assert.equal(fetched.statusCode, 200);
+    assert.equal(fetched.body.otherReceipts.length, 1);
+    assert.equal(fetched.body.otherReceipts[0].url, `https://signed.example.test/get/${receiptKey}`);
+
+    // 2. getFreshAuthenticatedUser preserves live guestPositionPresetId / guestDefaultSourceOfFundingPresetId over DB stale IDs
+    const guestPost = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: {
+          userId: 'guest-preset-live',
+          email: 'presetguest@example.com',
+          isGuest: true,
+          guestInvitationId: 'inv-preset-live',
+          guestPositionPresetId: 'pos-live',
+          guestDefaultSourceOfFundingPresetId: 'fund-live',
+          roles: ['GUEST']
+        },
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'DRAFT',
+          position: 'Prelegent',
+          positionPresetId: 'pos-live',
+          sourceOfFunding: 'Grant',
+          sourceOfFundingPresetId: 'fund-live',
+          documents: []
+        }
+      })
+    );
+    assert.equal(guestPost.statusCode, 200);
+    assert.equal(guestPost.body.positionPresetId, 'pos-live');
+    assert.equal(guestPost.body.sourceOfFundingPresetId, 'fund-live');
   } finally {
     env.restore();
   }

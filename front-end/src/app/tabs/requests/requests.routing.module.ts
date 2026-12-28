@@ -7,6 +7,7 @@ import { RequestViewPage } from './view/request-view.page';
 import { RequestReviewPage } from './review/request-review.page';
 import { ManageRequestsPage } from './manage/manage-requests.page';
 import { PayoutsPage } from './payouts/payouts.page';
+import { AdvanceSettlementPage } from './advance-settlement/advance-settlement.page';
 
 const routes: Routes = [
   {
@@ -62,6 +63,11 @@ const routes: Routes = [
     path: 'view/:year/:id',
     data: { titleKey: 'REQUESTS.VIEW_DETAILS' },
     component: RequestViewPage
+  },
+  {
+    path: 'settle-advance/:id',
+    data: { titleKey: 'REQUESTS.ADVANCE_SETTLEMENT.TITLE' },
+    component: AdvanceSettlementPage
   },
   {
     path: 'review/:id',

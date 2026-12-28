@@ -9,6 +9,7 @@ import { FinancesService } from '../../../../services/finances.service';
 import { AppService } from '../../../../app.service';
 import { DelegationRecord, formatDelegationPurpose } from '@models/subledgers.model';
 import type { SubledgerLinkedTxSummary } from '@models/subledgers.model';
+import { EntityGrantBadgeSummary, summarizeGrantAllocationsByGrant } from '@models/grant-execution.util';
 import { DocumentAttachmentItem } from '@models/accounting-document.model';
 import {
   AnnualBudget,
@@ -76,11 +77,13 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   // Desktop split-workspace drawer state
   isDesktopWorkspaceOpen: boolean = false;
   desktopActiveDelegation?: DelegationRecord;
+  desktopPrefillDelegation?: Partial<DelegationRecord>;
   desktopActiveAttachments: DocumentAttachmentItem[] = [];
   desktopLeftPaneMode: 'TABLE' | 'PREVIEW' = 'TABLE';
 
   private activeLoadedYear: number | null = null;
   private pendingOpenTargetId: string | null = null;
+  private pendingPrefillDelegation: Partial<DelegationRecord> | null = null;
   private clearHighlightTimer?: ReturnType<typeof setTimeout>;
   private loadSeq = 0;
   private keepAliveSync?: SubtabKeepAliveHandle;
@@ -115,22 +118,32 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
     this.subs.push(
       this.navService.jumpTarget$.subscribe((target) => {
-        if (target?.subtab === 'DELEGATIONS' && target.targetId) {
-          this.stateService.cancelPendingScrollRestore('DELEGATIONS');
-          this.highlightedDelegationId = target.targetId;
-          if (target.openEditor) {
-            this.pendingOpenTargetId = target.targetId;
-          } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDelegation?.id !== target.targetId) {
-            if (!this.drawerEditorRef?.hasUnsavedChanges()) {
-              this.pendingOpenTargetId = target.targetId;
-            } else {
-              this.isDesktopWorkspaceOpen = false;
-              this.desktopActiveDelegation = undefined;
-              this.desktopActiveAttachments = [];
+        if (target?.subtab === 'DELEGATIONS') {
+          if (target.prefillDelegation) {
+            this.pendingPrefillDelegation = { ...target.prefillDelegation };
+            if (!this.loading) {
+              this.consumePendingPrefillDelegation();
             }
+            return;
           }
-          if (!this.loading && this.delegations.length > 0) {
-            this.focusHighlightedDelegation(target.targetId);
+          if (target.targetId) {
+            this.stateService.cancelPendingScrollRestore('DELEGATIONS');
+            this.highlightedDelegationId = target.targetId;
+            if (target.openEditor) {
+              this.pendingOpenTargetId = target.targetId;
+            } else if (this.isDesktopWorkspaceOpen && this.desktopActiveDelegation?.id !== target.targetId) {
+              if (!this.drawerEditorRef?.hasUnsavedChanges()) {
+                this.pendingOpenTargetId = target.targetId;
+              } else {
+                this.isDesktopWorkspaceOpen = false;
+                this.desktopActiveDelegation = undefined;
+                this.desktopPrefillDelegation = undefined;
+                this.desktopActiveAttachments = [];
+              }
+            }
+            if (!this.loading && this.delegations.length > 0) {
+              this.focusHighlightedDelegation(target.targetId);
+            }
           }
         }
       })
@@ -210,14 +223,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('DELEGATIONS');
   }
 
   get isArchived(): boolean {
@@ -245,8 +251,8 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       ]);
       if (seq !== this.loadSeq) return;
       this.delegations = (delegations || []).sort((a, b) => {
-        const dateA = a.receivedDate || a.startDate || '';
-        const dateB = b.receivedDate || b.startDate || '';
+        const dateA = a.receivedDate || '';
+        const dateB = b.receivedDate || '';
         const dateCmp = dateB.localeCompare(dateA);
         if (dateCmp !== 0) return dateCmp;
         return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
@@ -268,7 +274,9 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       this.defaultDiemsBudgetLineCode = budget?.diemsBudgetLineCode || '';
       this.defaultDiemsLineName = this.resolveBudgetLineName(budget, this.defaultDiemsBudgetLineCode);
 
-      if (this.highlightedDelegationId) {
+      if (this.pendingPrefillDelegation) {
+        this.consumePendingPrefillDelegation();
+      } else if (this.highlightedDelegationId) {
         this.focusHighlightedDelegation(this.highlightedDelegationId);
       }
       if (this.currentPage > this.totalPages) {
@@ -299,6 +307,15 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         }
       }
     }
+  }
+
+  private consumePendingPrefillDelegation(): void {
+    const prefill = this.pendingPrefillDelegation;
+    if (!prefill) return;
+    this.pendingPrefillDelegation = null;
+    this.navService.clearJumpTarget({ keepCode: true, replaceUrl: true });
+    if (!this.canEdit || this.isArchived) return;
+    void this.openDelegationModal(undefined, { prefillData: prefill });
   }
 
   private focusHighlightedDelegation(delId: string): void {
@@ -378,10 +395,10 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     const to = (this.dateTo || '').trim().substring(0, 10);
 
     const list = this.delegations.filter((d) => {
-      if (this.txFilter === 'LINKED' && !d.payoutTxId) return false;
-      if (this.txFilter === 'UNLINKED' && Boolean(d.payoutTxId)) return false;
+      if (this.txFilter === 'LINKED' && !d.payoutTxId && !(d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId)) return false;
+      if (this.txFilter === 'UNLINKED' && (Boolean(d.payoutTxId) || (d.paymentOrigin === 'ADVANCE' && Boolean(d.linkedAdvanceId)))) return false;
 
-      const dDate = (d.receivedDate || d.startDate || '').substring(0, 10);
+      const dDate = (d.receivedDate || '').substring(0, 10);
       if (from && (!dDate || dDate < from)) return false;
       if (to && (!dDate || dDate > to)) return false;
       const totalAmount = (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0);
@@ -391,8 +408,12 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       const linkedInvoicesBlob = (d.linkedDocumentSummaries || [])
         .map((s) => `${s.invoiceNumber || ''} ${s.issuedBy || ''}`)
         .join(' ');
+      const linkedAdvBlob = d.paymentOrigin === 'ADVANCE'
+        ? `${d.linkedAdvanceSummary?.advanceNumber || ''} ${d.linkedAdvanceId || ''}`
+        : '';
       return (
         matchesSearch(d.sequenceNumber, q) ||
+        matchesSearch(d.sourceRequestId, q) ||
         matchesSearch(d.recipientName, q) ||
         matchesSearch(d.recipientRole, q) ||
         matchesSearch(d.expensesBudgetCode, q) ||
@@ -401,13 +422,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         matchesSearch(d.purpose, q) ||
         matchesSearch(d.iban, q) ||
         matchesSearch(d.notes, q) ||
-        matchesSearch(linkedInvoicesBlob, q)
+        matchesSearch(linkedInvoicesBlob, q) ||
+        matchesSearch(linkedAdvBlob, q)
       );
     });
     const mult = this.sortOrder === 'asc' ? 1 : -1;
     return list.sort((a, b) => {
-      const dateA = a.receivedDate || a.startDate || '';
-      const dateB = b.receivedDate || b.startDate || '';
+      const dateA = a.receivedDate || '';
+      const dateB = b.receivedDate || '';
       const dateCmp = dateA.localeCompare(dateB) * mult;
       if (dateCmp !== 0) return dateCmp;
       return (a.sequenceNumber || '').localeCompare(b.sequenceNumber || '', 'pl', { numeric: true }) * mult;
@@ -611,14 +633,31 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     return this.transactions.find((t) => t.id === txId);
   }
 
+  shouldShowLinkedAdvanceAmount(del: DelegationRecord): boolean {
+    const advAmt = Number(del.linkedAdvanceAmount) || 0;
+    if (advAmt <= 0.005) return false;
+    if (del.payoutTxId) return true;
+    const delTotal = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
+    return Math.abs(advAmt - delTotal) > 0.01;
+  }
+
+  getLinkedAdvanceAmount(del: DelegationRecord): number {
+    return Number(del.linkedAdvanceAmount) || 0;
+  }
+
   shouldShowLinkedTxAmount(
     del: DelegationRecord,
     ltx: SubledgerLinkedTxSummary | BankTransactionRecord
   ): boolean {
+    if (del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId) return true;
     const curr = (ltx.currency || 'PLN').toUpperCase();
     if (curr !== 'PLN') return true;
     const delTotal = Number(del.totalSettledAmount || del.requestedTotalAmount) || 0;
     return Math.abs(Math.abs(Number(ltx.amount) || 0) - delTotal) > 0.01;
+  }
+
+  getLinkedTxDisplayAmount(ltx: SubledgerLinkedTxSummary | BankTransactionRecord): number {
+    return Math.abs(Number(ltx.amount) || 0);
   }
 
   async jumpToTransaction(txId: string, event?: Event): Promise<void> {
@@ -635,16 +674,51 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
     );
   }
 
+  getGrantBadges(del: DelegationRecord): EntityGrantBadgeSummary[] {
+    if (!this.stateService.canAccessSubtab('GRANTS')) return [];
+    return summarizeGrantAllocationsByGrant(del.grantAllocations);
+  }
+
+  async jumpToGrant(grantId: string, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!grantId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToGrant(
+      grantId,
+      this.stateService.activeYear,
+      this.isDesktopWorkspaceOpen ? { openEditor: true } : undefined
+    );
+  }
+
+  async jumpToAdvance(advId: string, advYear?: number, event?: Event): Promise<void> {
+    if (event) event.stopPropagation();
+    if (!advId) return;
+    if (this.isDesktopWorkspaceOpen) {
+      const canContinue = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
+      if (!canContinue) return;
+    }
+    this.navService.jumpToAdvance(
+      advId,
+      advYear || this.stateService.activeYear,
+      { openEditor: true }
+    );
+  }
+
   jumpToCode(code?: string, event?: Event): void {
     if (event) event.stopPropagation();
     if (!code) return;
     this.navService.jumpToBudgetLine(code, this.stateService.activeYear);
   }
 
-  exportDelegations(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport) return;
-    const year = this.stateService.activeYear;
+  async exportDelegations(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('DELEGATIONS')) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const year = this.stateService.activeYear;
     const rows = this.filteredDelegations;
     const activeFilters: FinancesExportFilterChip[] = [];
     if (this.searchQuery.trim()) activeFilters.push({ label: this.translate.instant('COMMON.SEARCH'), value: this.searchQuery.trim() });
@@ -658,9 +732,44 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
     const numberLocale = this.app.numberFormatLocale;
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
+    const advPrefix = this.translate.instant('FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX');
+    const txPrefix = this.translate.instant('FINANCES.DELEGATIONS.ORIGIN_TRANSACTIONS');
+    const formatDateShort = (raw?: string): string => {
+      const iso = (raw || '').substring(0, 10);
+      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+      return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
+    };
+    const buildSettlementItems = (d: DelegationRecord): { label: string; sub?: string }[] => {
+      const items: { label: string; sub?: string }[] = [];
+      if (d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId) {
+        const advNum = d.linkedAdvanceSummary?.advanceNumber || d.linkedAdvanceId.slice(0, 8);
+        const showSub = this.shouldShowLinkedAdvanceAmount(d);
+        items.push({
+          label: `${advPrefix} ${advNum}`,
+          sub: showSub ? formatExportAmount(this.getLinkedAdvanceAmount(d), 'PLN', numberLocale, numberFormatMode) : undefined
+        });
+      }
+      if (d.payoutTxId) {
+        const ltx = this.getLinkedTransaction(d.payoutTxId, d.payoutTxSummary);
+        const dateLabel = ltx?.bookingDate ? formatDateShort(ltx.bookingDate) : '';
+        const txLabel = dateLabel ? `${txPrefix} ${dateLabel}` : txPrefix;
+        const showSub = Boolean(ltx && this.shouldShowLinkedTxAmount(d, ltx));
+        items.push({
+          label: txLabel,
+          sub:
+            showSub && ltx
+              ? formatExportAmount(this.getLinkedTxDisplayAmount(ltx), (ltx.currency || 'PLN').toUpperCase(), numberLocale, numberFormatMode)
+              : undefined
+        });
+      }
+      return items;
+    };
+
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.DELEGATIONS')} (${year})`,
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `delegations_${year}`,
       rows,
       activeFilters,
@@ -678,13 +787,20 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       columns: [
         { header: this.translate.instant('COMMON.NUMBER'), value: (d: DelegationRecord) => d.sequenceNumber || '' },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_CODE'), value: (d: DelegationRecord) => d.expensesBudgetCode || d.budgetCode || '' },
-        { header: this.translate.instant('COMMON.DATES'), value: (d: DelegationRecord) => `${(d.startDate || '').substring(0, 10)} - ${(d.endDate || d.receivedDate || '').substring(0, 10)}` },
+        { header: this.translate.instant('COMMON.DATES'), value: (d: DelegationRecord) => d.endDate ? `${(d.receivedDate || '').substring(0, 10)} - ${d.endDate.substring(0, 10)}` : (d.receivedDate || '').substring(0, 10) },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_ATTENDEE'), value: (d: DelegationRecord) => d.recipientName || '' },
         { header: this.translate.instant('FINANCES.DELEGATIONS.FIELD_PURPOSE'), value: (d: DelegationRecord) => formatDelegationPurpose(d) },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_COSTS'), value: (d: DelegationRecord) => Number(d.costsAmount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_DIEMS'), value: (d: DelegationRecord) => Number(d.diemAmount) || 0, currency: 'PLN', isNumeric: true },
         { header: this.translate.instant('FINANCES.DELEGATIONS.COL_TOTAL'), value: (d: DelegationRecord) => (Number(d.costsAmount) || 0) + (Number(d.diemAmount) || 0), currency: 'PLN', isNumeric: true },
-        { header: this.translate.instant('FINANCES.DELEGATIONS.COL_LINKED_TX'), value: (d: DelegationRecord) => Boolean(d.payoutTxId) }
+        {
+          header: this.translate.instant('FINANCES.DELEGATIONS.COL_LINKED_TX'),
+          value: (d: DelegationRecord) =>
+            buildSettlementItems(d)
+              .map((it) => (it.sub ? `${it.label} (${it.sub})` : it.label))
+              .join('; '),
+          items: (d: DelegationRecord) => buildSettlementItems(d)
+        }
       ]
     };
 
@@ -770,13 +886,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   onDesktopDelegationSaved(saved: DelegationRecord): void {
     const without = this.delegations.filter((x) => x.id !== saved.id);
     this.delegations = [saved, ...without].sort((a, b) => {
-      const dateA = a.receivedDate || a.startDate || '';
-      const dateB = b.receivedDate || b.startDate || '';
+      const dateA = a.receivedDate || '';
+      const dateB = b.receivedDate || '';
       const dateCmp = dateB.localeCompare(dateA);
       if (dateCmp !== 0) return dateCmp;
       return (b.sequenceNumber || '').localeCompare(a.sequenceNumber || '', 'pl', { numeric: true });
     });
     this.desktopActiveDelegation = saved;
+    this.desktopPrefillDelegation = undefined;
     this.desktopActiveAttachments = saved.delegationFormAttachment ? [saved.delegationFormAttachment] : [];
     this.highlightedDelegationId = saved.id;
     this.scheduleClearHighlight();
@@ -786,6 +903,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
   private closeDesktopWorkspace(): void {
     this.isDesktopWorkspaceOpen = false;
     this.desktopActiveDelegation = undefined;
+    this.desktopPrefillDelegation = undefined;
     this.desktopActiveAttachments = [];
     this.clearHighlightNow();
   }
@@ -824,14 +942,14 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
 
   private async openDelegationModal(
     delegation?: DelegationRecord,
-    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean }
+    options?: { skipUnsavedCheck?: boolean; scrollToRow?: boolean; prefillData?: Partial<DelegationRecord> }
   ): Promise<void> {
     this.ensureTransactionsLoaded(this.stateService.activeYear);
     if (this.isDesktopViewport) {
       const wasOpen = this.isDesktopWorkspaceOpen;
       if (wasOpen) {
         if (delegation && this.desktopActiveDelegation?.id === delegation.id) return;
-        if (!delegation && !this.desktopActiveDelegation) return;
+        if (!delegation && !this.desktopActiveDelegation && !options?.prefillData) return;
         if (!options?.skipUnsavedCheck) {
           const canSwitch = await confirmFinancesDrawerContinue(this.alertCtrl, this.translate, this.drawerEditorRef);
           if (!canSwitch) return;
@@ -841,6 +959,7 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
         this.desktopLeftPaneMode = savedPref || (delegation?.delegationFormAttachment ? 'PREVIEW' : 'TABLE');
       }
       this.desktopActiveDelegation = delegation;
+      this.desktopPrefillDelegation = options?.prefillData;
       this.desktopActiveAttachments = delegation?.delegationFormAttachment ? [delegation.delegationFormAttachment] : [];
       this.highlightedDelegationId = delegation?.id || null;
       this.scheduleClearHighlight();
@@ -855,9 +974,11 @@ export class DelegationsSubtabComponent implements OnInit, OnDestroy {
       component: DelegationEditModalComponent,
       componentProps: {
         delegation,
+        prefillData: options?.prefillData,
         year: this.stateService.activeYear,
         canEdit: this.canEdit && !this.isArchived,
         transactions: this.transactions,
+        existingDelegations: this.delegations,
         defaultDiemsBudgetLineCode: this.defaultDiemsBudgetLineCode
       },
       cssClass: 'modal-large'

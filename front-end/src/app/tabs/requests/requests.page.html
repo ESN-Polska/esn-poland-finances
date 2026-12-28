@@ -32,8 +32,329 @@
       </div>
     </div>
 
+    <!-- Segment toggle when user has advances -->
+    <div class="viewSegmentRow" *ngIf="canShowAdvancesSegment">
+      <button
+        type="button"
+        class="segmentBtn"
+        [class.active]="activeView === 'REQUESTS'"
+        (click)="setActiveView('REQUESTS')"
+      >
+        {{ 'COMMON.REQUESTS' | translate }} ({{ allRequests.length }})
+        <span *ngIf="requestsActionCount > 0" class="segmentAlertBadge">{{ requestsActionCount }}</span>
+      </button>
+      <button
+        type="button"
+        class="segmentBtn"
+        [class.active]="activeView === 'ADVANCES'"
+        (click)="setActiveView('ADVANCES')"
+      >
+        {{ 'REQUESTS.ADVANCE_SETTLEMENT.MY_ADVANCES_TAB' | translate }} ({{ totalSettlementsCount }})
+        <span *ngIf="advancesActionCount > 0" class="segmentAlertBadge">{{ advancesActionCount }}</span>
+      </button>
+    </div>
+
+    <!-- Settlements Search and Status Filter Bar -->
+    <div class="filterBar" *ngIf="activeView === 'ADVANCES'">
+      <div class="searchWrapper">
+        <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+        <input
+          type="text"
+          class="searchInput"
+          [(ngModel)]="settlementsSearchQuery"
+          (input)="applySettlementFilters()"
+          [disabled]="isLoading"
+          [placeholder]="'REQUESTS.ADVANCE_SETTLEMENT.SEARCH_PLACEHOLDER' | translate"
+        />
+        <button *ngIf="settlementsSearchQuery && !isLoading" class="clearSearchBtn" (click)="clearSettlementSearch()">
+          <ion-icon name="close-circle"></ion-icon>
+        </button>
+      </div>
+
+      <div class="statusFilterWrapper">
+        <span class="filterLabel">{{ 'COMMON.TYPE' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          class="statusFilterSelect"
+          [(ngModel)]="selectedSettlementType"
+          (ionChange)="applySettlementFilters()"
+          [disabled]="isLoading"
+          [selectedText]="settlementTypeFilterText"
+        >
+          <ion-select-option value="ALL">
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsForTypeFilter + ')' }}
+          </ion-select-option>
+          <ion-select-option *ngFor="let t of visibleSettlementTypes" [value]="t">
+            {{ getSettlementTypeLabelKey(t) | translate }} {{ isLoading ? '(…)' : '(' + countSettlementsByType(t) + ')' }}
+          </ion-select-option>
+        </ion-select>
+      </div>
+
+      <div class="statusFilterWrapper">
+        <span class="filterLabel">{{ 'COMMON.STATUS' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          class="statusFilterSelect"
+          [(ngModel)]="selectedSettlementStatus"
+          (ionChange)="applySettlementFilters()"
+          [disabled]="isLoading"
+          [selectedText]="settlementStatusFilterText"
+        >
+          <ion-select-option value="ALL">
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalSettlementsForStatusFilter + ')' }}
+          </ion-select-option>
+          <ion-select-option *ngFor="let s of visibleSettlementStatuses" [value]="s">
+            {{ getSettlementStatusLabelKey(s) | translate }} {{ isLoading ? '(…)' : '(' + countSettlementsByStatus(s) + ')' }}
+          </ion-select-option>
+        </ion-select>
+      </div>
+    </div>
+
+    <!-- Settlements Skeleton Loading Cards -->
+    <div class="requestsList skeletonList" *ngIf="isLoading && activeView === 'ADVANCES'">
+      <div class="requestCard skeletonCard" *ngFor="let s of [1, 2, 3]">
+        <div class="cardTop">
+          <div class="idGroup">
+            <ion-skeleton-text [animated]="true" class="skeletonBadge skeletonId"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonBadge skeletonType"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonBadge skeletonType"></ion-skeleton-text>
+          </div>
+          <ion-skeleton-text [animated]="true" class="skeletonBadge skeletonStatus"></ion-skeleton-text>
+        </div>
+
+        <div class="cardMiddle">
+          <div class="metaItem">
+            <ion-skeleton-text [animated]="true" class="skeletonMetaLabel"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonMetaValue"></ion-skeleton-text>
+          </div>
+          <div class="metaItem">
+            <ion-skeleton-text [animated]="true" class="skeletonMetaLabel"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonMetaValue"></ion-skeleton-text>
+          </div>
+        </div>
+
+        <div class="cardBottom">
+          <div class="amountContainer">
+            <ion-skeleton-text [animated]="true" class="skeletonAmountLabel"></ion-skeleton-text>
+            <ion-skeleton-text [animated]="true" class="skeletonAmountValue"></ion-skeleton-text>
+          </div>
+
+          <div class="cardActions">
+            <ion-skeleton-text [animated]="true" class="skeletonBtn"></ion-skeleton-text>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settlements Results Count & Reset Filters Bar -->
+    <div class="tableResultsBar" *ngIf="!isLoading && activeView === 'ADVANCES'">
+      <span class="resultsCountText">
+        {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredSettlementsCount, total: totalSettlementsCount } }}
+      </span>
+      <button
+        *ngIf="isSettlementsFiltered"
+        type="button"
+        class="resetFiltersInlineBtn"
+        (click)="resetSettlementFilters()"
+      >
+        <ion-icon name="refresh-outline"></ion-icon>
+        <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+      </button>
+    </div>
+
+    <!-- My Advances & Delegations List (unified, sorted by payout / received date desc) -->
+    <div class="requestsList" *ngIf="!isLoading && activeView === 'ADVANCES' && filteredSettlementsCount > 0">
+      <ng-container *ngFor="let entry of filteredSettlements; trackBy: trackBySettlement">
+      <div class="requestCard" *ngIf="entry.kind === 'ADVANCE' && entry.advance as adv" (click)="openAdvanceSettlement(adv)">
+        <div class="cardTop">
+          <div class="idGroup">
+            <span class="requestId">{{ adv.advanceNumber }}</span>
+            <span class="settlementKindBadge advance">{{ 'FINANCES.DELEGATIONS.ADVANCE_LINK_PREFIX' | translate }}</span>
+            <button
+              *ngIf="adv.sourceRequestId"
+              type="button"
+              class="requestTypeBadge requestTypeBadgeBtn"
+              (click)="openSourceRequestById(adv.sourceRequestId!, $event)"
+            >
+              {{ 'REQUESTS.ADVANCE_SETTLEMENT.LINKED_REQUEST' | translate }} {{ adv.sourceRequestId }}
+            </button>
+          </div>
+          <span
+            class="statusBadge"
+            [ngClass]="adv.isSettled ? 'status-paid' : 'sr-' + getAdvanceSettlementStatus(adv).toLowerCase()"
+          >
+            {{
+              adv.isSettled
+                ? ('FINANCES.ADVANCES.STATUS_SETTLED' | translate)
+                : (('FINANCES.ADVANCES.SETTLEMENT_REQUEST.STATUS_' + getAdvanceSettlementStatus(adv)) | translate)
+            }}
+          </span>
+        </div>
+
+        <div class="changesBanner" *ngIf="!adv.isSettled && getAdvanceSettlementStatus(adv) === 'CHANGES_REQUESTED' && adv.settlementRequest?.reviewerComment">
+          <ion-icon name="alert-circle-outline"></ion-icon>
+          <div class="bannerText">
+            <strong>{{ 'REQUESTS.REVIEWER_REMARKS' | translate }}: </strong>
+            <span>{{ adv.settlementRequest?.reviewerComment }}</span>
+          </div>
+        </div>
+
+        <div class="cardMiddle">
+          <div class="metaItem">
+            <span class="metaLabel">{{ 'FINANCES.ADVANCES.COL_DATE' | translate }}:</span>
+            <span class="metaValue">{{ adv.payoutDate | appDate }}</span>
+          </div>
+          <div class="metaItem" *ngIf="adv.settlementRequest?.dueDate">
+            <span class="metaLabel">{{ 'FINANCES.ADVANCES.SETTLEMENT_REQUEST.DUE_DATE' | translate }}:</span>
+            <span class="metaValue">{{ adv.settlementRequest?.dueDate | appDate }}</span>
+          </div>
+          <div class="metaItem" *ngIf="adv.explanationAndBudget || adv.purpose">
+            <span class="metaLabel">{{ 'FINANCES.ADVANCES.COL_PURPOSE' | translate }}:</span>
+            <span class="metaValue">{{ adv.explanationAndBudget || adv.purpose }}</span>
+          </div>
+        </div>
+
+        <div class="cardBottom">
+          <div class="amountContainer">
+            <span class="amountLabel">{{ 'REQUESTS.ADVANCE_SETTLEMENT.PAID_OUT' | translate }}:</span>
+            <span class="amountNumber">{{ adv.payoutGrossAmount | financeNumber:{ currency: adv.currency || 'PLN' } }}</span>
+          </div>
+
+          <div class="cardActions" (click)="$event.stopPropagation()">
+            <ion-button
+              *ngIf="adv.isSettled"
+              fill="outline"
+              size="small"
+              color="medium"
+              [disabled]="exportingAdvancePdfId === adv.id"
+              (click)="downloadAdvancePdf(adv, $event)"
+              [title]="'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_TITLE' | translate"
+            >
+              <ion-icon slot="start" name="print-outline"></ion-icon>
+              {{ 'FINANCES.ADVANCES.EXPORT_SINGLE_PDF_BTN' | translate }}
+            </ion-button>
+            <ion-button
+              *ngIf="canSettleAdvance(adv)"
+              fill="solid"
+              size="small"
+              color="primary"
+              (click)="openAdvanceSettlement(adv)"
+            >
+              {{ getAdvanceSettleButtonKey(adv) | translate }}
+            </ion-button>
+            <ion-button
+              *ngIf="!canSettleAdvance(adv)"
+              fill="clear"
+              size="small"
+              (click)="openAdvanceSettlement(adv)"
+            >
+              {{ 'COMMON.VIEW' | translate }}
+            </ion-button>
+          </div>
+        </div>
+      </div>
+
+      <!-- My Settled Delegations -->
+      <div
+        class="requestCard delegationCard"
+        *ngIf="entry.kind === 'DELEGATION' && entry.delegation as del"
+        [id]="'del-card-' + del.id"
+        [class.highlightedCard]="highlightedDelegationId === del.id"
+      >
+        <div class="cardTop">
+          <div class="idGroup">
+            <span class="requestId">{{ del.sequenceNumber }}</span>
+            <span class="settlementKindBadge delegation">{{ 'FINANCES.TRANSACTIONS.TYPE_DELEGATION' | translate }}</span>
+            <button
+              *ngIf="del.sourceRequestId"
+              type="button"
+              class="requestTypeBadge requestTypeBadgeBtn"
+              (click)="openSourceRequestById(del.sourceRequestId!, $event)"
+            >
+              {{ 'REQUESTS.ADVANCE_SETTLEMENT.LINKED_REQUEST' | translate }} {{ del.sourceRequestId }}
+            </button>
+            <button
+              *ngIf="hasLinkedAdvance(del) && canOpenLinkedAdvance(del)"
+              type="button"
+              class="requestTypeBadge requestTypeBadgeBtn advanceLinkBadge"
+              (click)="openLinkedAdvance(del, $event)"
+            >
+              {{ getLinkedAdvanceLabel(del) }}
+            </button>
+            <span
+              *ngIf="hasLinkedAdvance(del) && !canOpenLinkedAdvance(del)"
+              class="requestTypeBadge advanceLinkBadge"
+            >
+              {{ getLinkedAdvanceLabel(del) }}
+            </span>
+          </div>
+          <span class="statusBadge status-paid">
+            {{ 'FINANCES.ADVANCES.STATUS_SETTLED' | translate }}
+          </span>
+        </div>
+
+        <div class="cardMiddle">
+          <div class="metaItem" *ngIf="del.receivedDate">
+            <span class="metaLabel">{{ 'FINANCES.DELEGATIONS.FIELD_RECEIVED_DATE' | translate }}:</span>
+            <span class="metaValue">{{ del.receivedDate | appDate }}</span>
+          </div>
+          <div class="metaItem" *ngIf="del.settledDate">
+            <span class="metaLabel">{{ 'FINANCES.DELEGATIONS.FIELD_SETTLED_DATE' | translate }}:</span>
+            <span class="metaValue">{{ del.settledDate | appDate }}</span>
+          </div>
+          <div class="metaItem" *ngIf="del.purpose || del.destination">
+            <span class="metaLabel">{{ 'FINANCES.DELEGATIONS.FIELD_PURPOSE' | translate }}:</span>
+            <span class="metaValue">{{ del.purpose || del.destination }}</span>
+          </div>
+        </div>
+
+        <ng-container *ngIf="getDelegationAttachments(del) as atts">
+          <div class="delegationAttachmentsRow" *ngIf="atts.length > 0">
+            <button
+              *ngFor="let item of atts"
+              type="button"
+              class="delAttChip"
+              (click)="openDelegationAttachment(del, item.att, $event)"
+              [title]="item.label"
+            >
+              <ion-icon name="document-attach-outline"></ion-icon>
+              <span>{{ item.label }}</span>
+              <ion-icon name="download-outline" class="dlIcon"></ion-icon>
+            </button>
+          </div>
+        </ng-container>
+
+        <div class="cardBottom">
+          <div class="amountContainer">
+            <span class="amountLabel">{{ 'FINANCES.DELEGATIONS.COL_TOTAL' | translate }}:</span>
+            <span class="amountNumber">{{ (del.totalSettledAmount || del.requestedTotalAmount || 0) | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+          <div class="delegationSplitMeta" *ngIf="del.costsAmount || del.diemAmount">
+            <span>{{ 'FINANCES.DELEGATIONS.COL_COSTS' | translate }}: {{ del.costsAmount | financeNumber:{ currency: 'PLN' } }}</span>
+            <span>·</span>
+            <span>{{ 'FINANCES.DELEGATIONS.COL_DIEMS' | translate }}: {{ del.diemAmount | financeNumber:{ currency: 'PLN' } }}</span>
+          </div>
+        </div>
+      </div>
+      </ng-container>
+    </div>
+
+    <!-- Settlements Empty State -->
+    <div class="emptyStateCard" *ngIf="!isLoading && activeView === 'ADVANCES' && filteredSettlementsCount === 0">
+      <ion-icon name="search-outline" class="emptyIcon"></ion-icon>
+      <h3 class="emptyTitle">{{ 'REQUESTS.ADVANCE_SETTLEMENT.NO_MATCHING' | translate }}</h3>
+      <p class="emptyDesc">{{ 'REQUESTS.ADVANCE_SETTLEMENT.NO_MATCHING_DESC' | translate }}</p>
+
+      <div class="emptyStateActions" *ngIf="isSettlementsFiltered">
+        <ion-button fill="outline" class="resetFiltersBtn" (click)="resetSettlementFilters()">
+          <ion-icon slot="start" name="refresh-outline"></ion-icon>
+          {{ 'COMMON.RESET_FILTERS' | translate }}
+        </ion-button>
+      </div>
+    </div>
+
     <!-- Search and Status Filter Bar -->
-    <div class="filterBar">
+    <div class="filterBar" *ngIf="activeView === 'REQUESTS'">
       <div class="searchWrapper">
         <ion-icon name="search-outline" class="searchIcon"></ion-icon>
         <input
@@ -50,6 +371,25 @@
       </div>
 
       <div class="statusFilterWrapper">
+        <span class="filterLabel">{{ 'COMMON.TYPE' | translate }}:</span>
+        <ion-select
+          interface="popover"
+          class="statusFilterSelect"
+          [(ngModel)]="selectedType"
+          (ionChange)="applyFilters()"
+          [disabled]="isLoading"
+          [selectedText]="typeFilterText"
+        >
+          <ion-select-option value="ALL">
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalRequestsForTypeFilter + ')' }}
+          </ion-select-option>
+          <ion-select-option *ngFor="let t of visibleRequestTypes" [value]="t">
+            {{ ('REQUESTS.TYPES_SHORT.' + t) | translate }} {{ isLoading ? '(…)' : '(' + countByType(t) + ')' }}
+          </ion-select-option>
+        </ion-select>
+      </div>
+
+      <div class="statusFilterWrapper">
         <span class="filterLabel">{{ 'COMMON.STATUS' | translate }}:</span>
         <ion-select
           interface="popover"
@@ -60,9 +400,9 @@
           [selectedText]="statusFilterText"
         >
           <ion-select-option value="ALL">
-            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + allRequests.length + ')' }}
+            {{ 'COMMON.ALL' | translate }} {{ isLoading ? '(…)' : '(' + totalRequestsForStatusFilter + ')' }}
           </ion-select-option>
-          <ion-select-option *ngFor="let s of allStatuses" [value]="s">
+          <ion-select-option *ngFor="let s of visibleRequestStatuses" [value]="s">
             {{ ('REQUESTS.STATUSES.' + s) | translate }} {{ isLoading ? '(…)' : '(' + countByStatus(s) + ')' }}
           </ion-select-option>
         </ion-select>
@@ -70,7 +410,7 @@
     </div>
 
     <!-- Skeleton Loading Cards -->
-    <div class="requestsList skeletonList" *ngIf="isLoading">
+    <div class="requestsList skeletonList" *ngIf="isLoading && activeView === 'REQUESTS'">
       <div class="requestCard skeletonCard" *ngFor="let s of [1, 2, 3]">
         <div class="cardTop">
           <div class="idGroup">
@@ -109,7 +449,7 @@
     </div>
 
     <!-- Results Count & Reset Filters Bar -->
-    <div class="tableResultsBar" *ngIf="!isLoading">
+    <div class="tableResultsBar" *ngIf="!isLoading && activeView === 'REQUESTS'">
       <span class="resultsCountText">
         {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: filteredRequests.length, total: allRequests.length } }}
       </span>
@@ -125,10 +465,10 @@
     </div>
 
     <!-- Requests List (Loaded) -->
-    <div class="requestsList" *ngIf="!isLoading && filteredRequests.length > 0">
+    <div class="requestsList" *ngIf="!isLoading && activeView === 'REQUESTS' && filteredRequests.length > 0">
       <div
         class="requestCard"
-        *ngFor="let req of filteredRequests"
+        *ngFor="let req of filteredRequests; trackBy: trackByRequest"
         (click)="viewRequest(req.requestId)"
       >
         <div class="cardTop">
@@ -151,11 +491,15 @@
           </span>
         </div>
 
-        <!-- Reviewer remarks banner if changes requested -->
-        <div class="changesBanner" *ngIf="req.status === 'CHANGES_REQUESTED' && req.adminRemarks">
-          <ion-icon name="alert-circle-outline"></ion-icon>
+        <!-- Reviewer remarks banner if changes requested or rejected -->
+        <div
+          class="changesBanner"
+          [class.rejectedBanner]="req.status === 'REJECTED'"
+          *ngIf="(req.status === 'CHANGES_REQUESTED' || req.status === 'REJECTED') && req.adminRemarks"
+        >
+          <ion-icon [name]="req.status === 'REJECTED' ? 'close-circle-outline' : 'alert-circle-outline'"></ion-icon>
           <div class="bannerText">
-            <strong>{{ 'REQUESTS.REVIEWER_REMARKS' | translate }}: </strong>
+            <strong>{{ (req.status === 'REJECTED' ? 'REQUESTS.REJECTION_REASON' : 'REQUESTS.REVIEWER_REMARKS') | translate }}: </strong>
             <span>{{ req.adminRemarks }}</span>
           </div>
         </div>
@@ -163,12 +507,12 @@
         <div class="cardMiddle">
           <div class="metaItem">
             <span class="metaLabel">{{ 'COMMON.POSITION' | translate }}:</span>
-            <span class="metaValue">{{ req.position || '—' }}</span>
+            <span class="metaValue">{{ requestsService.resolveRequestPosition(req) || '—' }}</span>
           </div>
 
           <div class="metaItem">
             <span class="metaLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}:</span>
-            <span class="metaValue">{{ req.sourceOfFunding || '—' }}</span>
+            <span class="metaValue">{{ requestsService.resolveRequestSourceOfFunding(req) || '—' }}</span>
           </div>
 
           <div class="metaItem">
@@ -181,12 +525,12 @@
           <div class="amountContainer">
             <span class="amountLabel">{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}:</span>
             <span class="amountNumber" *ngIf="!req.isMixedCurrency()">
-              {{ req.totalGrossAmount | number:'1.2-2' }} {{ req.currency }}
+              {{ req.totalGrossAmount | financeNumber:{ currency: req.currency || 'PLN' } }}
             </span>
             <span class="amountNumber mixedAmountTag" *ngIf="req.isMixedCurrency()">
-              <span>{{ req.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
+              <span>{{ req.getGrossAmountPLN() | financeNumber:{ currency: 'PLN' } }}</span>
               <span class="dividerDot">·</span>
-              <span>{{ req.getGrossAmountEUR() | number:'1.2-2' }} EUR</span>
+              <span>{{ req.getGrossAmountEUR() | financeNumber:{ currency: 'EUR' } }}</span>
             </span>
           </div>
 
@@ -228,7 +572,7 @@
     </div>
 
     <!-- Empty State -->
-    <div class="emptyStateCard" *ngIf="!isLoading && filteredRequests.length === 0">
+    <div class="emptyStateCard" *ngIf="!isLoading && activeView === 'REQUESTS' && filteredRequests.length === 0">
       <ion-icon
         [name]="isFiltered ? 'search-outline' : 'file-tray-outline'"
         class="emptyIcon"

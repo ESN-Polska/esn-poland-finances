@@ -62,7 +62,7 @@ class KsefRC extends ResourceController {
         this.user.isManager ||
         this.user.isAuditor ||
         hasFinancesWriteAccess(this.user) ||
-        this.user.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.user.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
         this.user.hasPermission(AppPermission.CONFIGURATIONS.FINANCES);
       if (!canReadStatus) {
         this.returnStatusCode = 403;

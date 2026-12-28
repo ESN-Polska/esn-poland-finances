@@ -190,10 +190,10 @@
         </button>
       </div>
 
-      <div class="filterDropdowns">
+      <div class="filterDropdowns" [class.hasFundingFilter]="fundingPresetEntries.length > 0">
         <!-- Status Filter -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.STATUS' | translate }}</span>
           <ion-select
             interface="popover"
             class="filterSelect statusSelect"
@@ -213,7 +213,7 @@
 
         <!-- Request Type Filter -->
         <div class="dropdownGroup">
-          <span class="dropdownLabel">{{ 'COMMON.TYPE' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.TYPE' | translate }}</span>
           <ion-select
             interface="popover"
             class="filterSelect typeSelect"
@@ -228,9 +228,29 @@
           </ion-select>
         </div>
 
+        <!-- Source of Funding Filter (hidden when no presets exist in configuration) -->
+        <div class="dropdownGroup" *ngIf="fundingPresetEntries.length > 0">
+          <span class="dropdownLabel">{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}</span>
+          <ion-select
+            interface="popover"
+            class="filterSelect fundingSelect"
+            [(ngModel)]="selectedFundingSource"
+            (ionChange)="applyFilters()"
+            [disabled]="isLoading"
+          >
+            <ion-select-option value="ALL">{{ 'COMMON.ALL' | translate }}</ion-select-option>
+            <ion-select-option *ngFor="let item of fundingPresetEntries" [value]="item.id">
+              {{ getFundingPresetDisplay(item) }}
+            </ion-select-option>
+            <ion-select-option [value]="FUNDING_OTHER_FILTER">
+              {{ 'REQUESTS.MANAGE_PANEL.FUNDING_OTHER' | translate }}
+            </ion-select-option>
+          </ion-select>
+        </div>
+
         <!-- Year Filter -->
         <div class="dropdownGroup" *ngIf="availableYears.length > 0">
-          <span class="dropdownLabel">{{ 'COMMON.YEAR' | translate }}:</span>
+          <span class="dropdownLabel">{{ 'COMMON.YEAR' | translate }}</span>
           <ion-select
             interface="popover"
             class="filterSelect yearSelect"
@@ -275,6 +295,7 @@
             <th>{{ 'REQUESTS.LAST_UPDATED' | translate }}</th>
             <th>{{ 'REQUESTS.MANAGE_PANEL.APPLICANT' | translate }}</th>
             <th>{{ 'COMMON.TYPE' | translate }}</th>
+            <th>{{ 'COMMON.SOURCE_OF_FUNDING' | translate }}</th>
             <th>{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}</th>
             <th>{{ 'COMMON.STATUS' | translate }}</th>
           </tr>
@@ -298,6 +319,9 @@
               </div>
             </td>
             <td class="typeCell">
+              <ion-skeleton-text [animated]="true" class="skeletonTypePill"></ion-skeleton-text>
+            </td>
+            <td class="fundingCell">
               <ion-skeleton-text [animated]="true" class="skeletonTypePill"></ion-skeleton-text>
             </td>
             <td class="amountCell">
@@ -350,6 +374,20 @@
               <span class="typePill">
                 {{ ('REQUESTS.TYPES_SHORT.' + req.requestType) | translate }}
               </span>
+            </td>
+
+            <!-- Source of Funding -->
+            <td class="fundingCell">
+              <span
+                class="fundingPill"
+                *ngIf="getFundingDisplay(req) as fundingLabel; else noFunding"
+                [title]="fundingLabel"
+              >
+                {{ fundingLabel }}
+              </span>
+              <ng-template #noFunding>
+                <span class="emptyMetaDash">—</span>
+              </ng-template>
             </td>
 
             <!-- Amount -->
@@ -445,6 +483,13 @@
 
           <div class="cardMetaRow">
             <span class="typePill">{{ ('REQUESTS.TYPES_SHORT.' + req.requestType) | translate }}</span>
+            <span
+              class="fundingPill"
+              *ngIf="getFundingDisplay(req) as fundingLabel"
+              [title]="fundingLabel"
+            >
+              {{ fundingLabel }}
+            </span>
             <span class="datePill">{{ (req.submittedAt || req.createdAt) | appDate }}</span>
           </div>
 

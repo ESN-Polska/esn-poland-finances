@@ -223,6 +223,7 @@ export class CashflowXlsxExportModalComponent implements OnInit {
         numberDisplayFormat: numFormat,
         dateFormat: this.app.dateFormat,
         budgetOrgName,
+        appOrgName: this.app.configurations?.appOrganisation,
         onProgress: (p) => {
           this.progress = p;
         }

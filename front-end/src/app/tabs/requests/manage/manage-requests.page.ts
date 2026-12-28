@@ -3,12 +3,20 @@ import { Router } from '@angular/router';
 import { AlertController, ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import {
+  AppPermission,
+  FieldPresetLabelEntry,
+  matchesLocalizedPresetLabel,
+  resolveFieldPresetLabel
+} from '@models/configurations.model';
+import {
   AttachmentFile,
   FinancialRequest,
   FinancialRequestType,
   RequestStatus
 } from '@models/financial-request.model';
 import { RequestsService } from '../../../services/requests.service';
+import { FinancesService } from '../../../services/finances.service';
+import { FinancesNavigationService } from '../../../services/finances-navigation.service';
 import { AppService } from '../../../app.service';
 import { MarkPaidModalComponent } from '../markPaidModal.component';
 import { buildRequestRouteCommands } from '../utils/request-route.util';
@@ -30,6 +38,8 @@ export class ManageRequestsPage implements OnInit {
   public searchQuery = '';
   public selectedStatus: string = 'ALL';
   public selectedType: string = 'ALL';
+  public selectedFundingSource: string = 'ALL';
+  public readonly FUNDING_OTHER_FILTER = '__OTHER__';
   public selectedYear: string = new Date().getFullYear().toString();
   public availableYears: number[] = [];
 
@@ -107,6 +117,51 @@ export class ManageRequestsPage implements OnInit {
     return this.baseFilteredRequests.filter((r) => r.status === 'REJECTED').length;
   }
 
+  public get fundingPresetEntries(): FieldPresetLabelEntry[] {
+    return this.requestsService.getFundingPresetEntries();
+  }
+
+  public getFundingPresetDisplay(entry: FieldPresetLabelEntry): string {
+    return resolveFieldPresetLabel(entry?.label, this.translate.currentLang || this.appService.currentLanguage || 'pl');
+  }
+
+  public getFundingDisplay(req: FinancialRequest): string {
+    return this.requestsService.resolveRequestSourceOfFunding(
+      req,
+      this.translate.currentLang || this.appService.currentLanguage || 'pl'
+    );
+  }
+
+  private matchesFundingFilter(req: FinancialRequest): boolean {
+    if (this.selectedFundingSource === 'ALL') return true;
+    const entries = this.fundingPresetEntries;
+    if (entries.length === 0) return true;
+    if (this.selectedFundingSource === this.FUNDING_OTHER_FILTER) {
+      return !entries.some(entry => {
+        if (entry.id && req.sourceOfFundingPresetId && req.sourceOfFundingPresetId === entry.id) {
+          return true;
+        }
+        return matchesLocalizedPresetLabel(req.sourceOfFunding, entry.label);
+      });
+    }
+    const matchedPreset = entries.find(entry => entry.id === this.selectedFundingSource);
+    if (!matchedPreset) {
+      return true;
+    }
+    if (matchedPreset.id && req.sourceOfFundingPresetId) {
+      if (req.sourceOfFundingPresetId === matchedPreset.id) {
+        return true;
+      }
+      // If the stored preset ID still exists among active presets, trust the ID mismatch;
+      // if it was deleted/stale, fall through to localized label matching so the request isn't lost.
+      const storedIdStillExists = entries.some(entry => entry.id === req.sourceOfFundingPresetId);
+      if (storedIdStillExists) {
+        return false;
+      }
+    }
+    return matchesLocalizedPresetLabel(req.sourceOfFunding, matchedPreset.label);
+  }
+
   private calculatePaidSumByCurrency(currency: string): number {
     const isPln = currency.toUpperCase() === 'PLN';
     const targetRequests = this.allRequests.filter((req) => {
@@ -114,6 +169,9 @@ export class ManageRequestsPage implements OnInit {
         return false;
       }
       if (this.selectedType !== 'ALL' && req.requestType !== this.selectedType) {
+        return false;
+      }
+      if (!this.matchesFundingFilter(req)) {
         return false;
       }
       if (this.selectedYear !== 'ALL') {
@@ -149,6 +207,8 @@ export class ManageRequestsPage implements OnInit {
     private toastCtrl: ToastController,
     private translate: TranslateService,
     private requestsService: RequestsService,
+    private financesService: FinancesService,
+    private financesNav: FinancesNavigationService,
     public appService: AppService
   ) {}
 
@@ -178,6 +238,7 @@ export class ManageRequestsPage implements OnInit {
     if (preset.resetOtherFilters) {
       this.searchQuery = '';
       this.selectedType = 'ALL';
+      this.selectedFundingSource = 'ALL';
       this.selectedYear = this.currentYear.toString();
     }
 
@@ -259,6 +320,11 @@ export class ManageRequestsPage implements OnInit {
       return false;
     }
 
+    // Funding source filter
+    if (!this.matchesFundingFilter(req)) {
+      return false;
+    }
+
     // Year filter
     if (this.selectedYear !== 'ALL') {
       const reqYear = req.year || (req.createdAt ? new Date(req.createdAt).getFullYear() : null);
@@ -272,8 +338,16 @@ export class ManageRequestsPage implements OnInit {
     const applicant = (req.userDisplayName || '').toLowerCase();
     const email = (req.userEmail || '').toLowerCase();
     const id = (req.displayId || req.requestId || '').toLowerCase();
-    const position = (req.position || '').toLowerCase();
-    const funding = (req.sourceOfFunding || '').toLowerCase();
+    const positionTokens = this.requestsService.getPresetSearchTokens(
+      'position',
+      req.positionPresetId,
+      req.position
+    );
+    const fundingTokens = this.requestsService.getPresetSearchTokens(
+      'sourceOfFunding',
+      req.sourceOfFundingPresetId,
+      req.sourceOfFunding
+    );
     const section = (typeof req.getSectionOrCountry === 'function' ? req.getSectionOrCountry() : req.section || req.country || '').toLowerCase();
     const iban = (req.iban || '').toLowerCase();
 
@@ -288,8 +362,8 @@ export class ManageRequestsPage implements OnInit {
       id.includes(q) ||
       applicant.includes(q) ||
       email.includes(q) ||
-      position.includes(q) ||
-      funding.includes(q) ||
+      positionTokens.some((t) => t.includes(q)) ||
+      fundingTokens.some((t) => t.includes(q)) ||
       section.includes(q) ||
       iban.includes(q) ||
       !!docMatch
@@ -323,15 +397,19 @@ export class ManageRequestsPage implements OnInit {
   public resetFilters(): void {
     this.selectedStatus = 'ALL';
     this.selectedType = 'ALL';
+    this.selectedFundingSource = 'ALL';
     this.selectedYear = this.currentYear.toString();
     this.searchQuery = '';
     this.applyFilters();
   }
 
   public get isFiltered(): boolean {
+    const hasActiveFundingFilter =
+      this.fundingPresetEntries.length > 0 && this.selectedFundingSource !== 'ALL';
     return (
       this.selectedStatus !== 'ALL' ||
       this.selectedType !== 'ALL' ||
+      hasActiveFundingFilter ||
       this.selectedYear !== this.currentYear.toString() ||
       !!this.searchQuery
     );
@@ -522,6 +600,17 @@ export class ManageRequestsPage implements OnInit {
     await alert.present();
   }
 
+  private canEditFinances(): boolean {
+    const user = this.appService.currentUser;
+    if (!user) return false;
+    return (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      user.hasPermission(AppPermission.FINANCES.PARENT)
+    );
+  }
+
   private async executeStatusChange(
     requestId: string,
     newStatus: RequestStatus,
@@ -531,7 +620,7 @@ export class ManageRequestsPage implements OnInit {
     paymentConfirmationAttachments?: AttachmentFile[]
   ): Promise<void> {
     try {
-      await this.requestsService.updateRequestStatus(
+      const updated = await this.requestsService.updateRequestStatus(
         requestId,
         newStatus,
         comment,
@@ -540,7 +629,85 @@ export class ManageRequestsPage implements OnInit {
         paymentConfirmationAttachments
       );
       await this.loadRequests();
-      await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
+      if (newStatus === 'APPROVED' && updated?.requestType === 'ADVANCE_PAYMENT' && this.canEditFinances()) {
+        const reqYear = Number(updated.year) || new Date().getFullYear();
+        const advs = await this.financesService.getAdvances(reqYear, { summaryOnly: true }).catch(() => []);
+        const linked = (advs || []).find(
+          (a) => String(a.sourceRequestId || '').trim() === String(updated.requestId || '').trim()
+        );
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant(
+            linked
+              ? 'REQUESTS.ADVANCE_SETTLEMENT.APPROVED_OPEN_ADVANCE_TOAST'
+              : 'REQUESTS.ADVANCE_SETTLEMENT.APPROVED_CREATE_ADVANCE_TOAST'
+          ),
+          duration: 6000,
+          position: 'bottom',
+          color: 'success',
+          buttons: [
+            {
+              text: linked
+                ? this.translate.instant('REQUESTS.ADVANCE_SETTLEMENT.OPEN_ADVANCE_BTN', {
+                    number: linked.advanceNumber
+                  })
+                : this.translate.instant('REQUESTS.ADVANCE_SETTLEMENT.CREATE_ADVANCE_BTN'),
+              handler: () => {
+                if (linked) {
+                  this.financesNav.jumpTo({
+                    subtab: 'ADVANCES',
+                    year: linked.year,
+                    targetId: linked.id,
+                    openEditor: true
+                  });
+                } else {
+                  this.financesNav.jumpToCreateAdvanceFromRequest(updated);
+                }
+              }
+            }
+          ]
+        });
+        await toast.present();
+      } else if (newStatus === 'APPROVED' && updated?.requestType === 'DELEGATION_SETTLEMENT' && this.canEditFinances()) {
+        const reqYear = Number(updated.year) || new Date().getFullYear();
+        const dels = await this.financesService.getDelegations(reqYear, { skipSign: true }).catch(() => []);
+        const linked = (dels || []).find(
+          (d) => String(d.sourceRequestId || '').trim() === String(updated.requestId || '').trim()
+        );
+        const toast = await this.toastCtrl.create({
+          message: this.translate.instant(
+            linked
+              ? 'REQUESTS.DELEGATION_LINK.APPROVED_OPEN_TOAST'
+              : 'REQUESTS.DELEGATION_LINK.APPROVED_CREATE_TOAST'
+          ),
+          duration: 6000,
+          position: 'bottom',
+          color: 'success',
+          buttons: [
+            {
+              text: linked
+                ? this.translate.instant('REQUESTS.DELEGATION_LINK.OPEN_BTN', {
+                    number: linked.sequenceNumber
+                  })
+                : this.translate.instant('REQUESTS.DELEGATION_LINK.CREATE_BTN'),
+              handler: () => {
+                if (linked) {
+                  this.financesNav.jumpTo({
+                    subtab: 'DELEGATIONS',
+                    year: linked.year,
+                    targetId: linked.id,
+                    openEditor: true
+                  });
+                } else {
+                  this.financesNav.jumpToCreateDelegationFromRequest(updated);
+                }
+              }
+            }
+          ]
+        });
+        await toast.present();
+      } else {
+        await this.showToast('REQUESTS.MANAGE_PANEL.STATUS_UPDATED', 'success');
+      }
     } catch (err: any) {
       this.showToast(err.message || 'Error updating status', 'danger');
     }

@@ -89,6 +89,7 @@
 
   <div class="drawerFooterBar">
     <div class="modalFooterActions">
+      <ng-content select="[drawer-footer-actions]"></ng-content>
       <ion-button fill="clear" color="medium" (click)="closeClicked.emit()">
         {{ 'COMMON.CLOSE' | translate }}
       </ion-button>

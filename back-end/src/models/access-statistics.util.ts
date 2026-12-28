@@ -19,6 +19,7 @@ const ACCESS_STATISTICS_FIELDS = [
   'isGuest',
   'guestPurpose',
   'guestPosition',
+  'guestPositionPresetId',
   'lastLoginAt',
   'lastAccessedAt'
 ] as const;

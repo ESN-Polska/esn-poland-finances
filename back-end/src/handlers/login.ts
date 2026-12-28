@@ -44,7 +44,11 @@ function buildJwtUserClaims(user: User): Record<string, any> {
     ...(user.guestInvitationId ? { guestInvitationId: user.guestInvitationId } : {}),
     ...(user.guestPurpose ? { guestPurpose: user.guestPurpose } : {}),
     ...(user.guestPosition ? { guestPosition: user.guestPosition } : {}),
+    ...(user.guestPositionPresetId ? { guestPositionPresetId: user.guestPositionPresetId } : {}),
     ...(user.guestDefaultSourceOfFunding ? { guestDefaultSourceOfFunding: user.guestDefaultSourceOfFunding } : {}),
+    ...(user.guestDefaultSourceOfFundingPresetId
+      ? { guestDefaultSourceOfFundingPresetId: user.guestDefaultSourceOfFundingPresetId }
+      : {}),
     ...(user.guestAllowedRequestTypes?.length ? { guestAllowedRequestTypes: user.guestAllowedRequestTypes } : {}),
     ...(user.guestMaxAmount !== undefined ? { guestMaxAmount: user.guestMaxAmount } : {})
   };
@@ -730,7 +734,9 @@ class Login extends ResourceController {
       guestInvitationId: invitation.id,
       guestPurpose: invitation.purpose,
       guestPosition: invitation.position,
+      guestPositionPresetId: invitation.positionPresetId,
       guestDefaultSourceOfFunding: invitation.defaultSourceOfFunding,
+      guestDefaultSourceOfFundingPresetId: invitation.defaultSourceOfFundingPresetId,
       guestAllowedRequestTypes: effectiveAllowedRequestTypes,
       guestMaxAmount: invitation.maxAmount,
       guestInstructions: invitation.instructions,
@@ -767,7 +773,9 @@ class Login extends ResourceController {
             guestInvitationId: guestUser.guestInvitationId,
             guestPurpose: guestUser.guestPurpose,
             guestPosition: guestUser.guestPosition,
+            guestPositionPresetId: guestUser.guestPositionPresetId,
             guestDefaultSourceOfFunding: guestUser.guestDefaultSourceOfFunding,
+            guestDefaultSourceOfFundingPresetId: guestUser.guestDefaultSourceOfFundingPresetId,
             lastLoginAt: guestUser.lastLoginAt,
             lastAccessedAt: guestUser.lastAccessedAt,
             ...(existingGuestRecord?.tokensValidAfter

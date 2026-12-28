@@ -1,7 +1,7 @@
 import { Component, EventEmitter, Input, OnChanges, OnInit, Output, SimpleChanges, inject } from '@angular/core';
 import { ModalController, ToastController, LoadingController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { SectionSubAccount } from '@models/subledgers.model';
+import { SectionSubAccount, getSectionOriginYear } from '@models/subledgers.model';
 import { formatNip, isValidPolishNip, normalizeNip } from '@models/nip.util';
 import { AppService } from '../../../../app.service';
 import { FinancesService } from '../../../../services/finances.service';
@@ -103,6 +103,26 @@ export class SectionEditModalComponent implements OnInit, OnChanges, FinancesDra
     });
   }
 
+  public get sectionOriginYear(): number {
+    return this.section ? getSectionOriginYear(this.section) : this.year;
+  }
+
+  public get isLaterYearView(): boolean {
+    return !this.isNew && this.year > this.sectionOriginYear;
+  }
+
+  public get isOriginYearClosed(): boolean {
+    return !this.isNew && Boolean(this.app.configurations?.isYearClosed(this.sectionOriginYear));
+  }
+
+  public get isStartingBalanceEditable(): boolean {
+    return this.canEdit && !this.isLaterYearView && !this.isOriginYearClosed;
+  }
+
+  public get isSectionCodeEditable(): boolean {
+    return this.canEdit && !this.isOriginYearClosed;
+  }
+
   public hasUnsavedChanges(): boolean {
     return this.buildSnapshot() !== this.initialSnapshot;
   }
@@ -191,11 +211,12 @@ export class SectionEditModalComponent implements OnInit, OnChanges, FinancesDra
     if (loading) await loading.present();
 
     try {
-      const targetYear = this.section?.year || this.year;
+      const originYr = this.isNew ? this.year : this.sectionOriginYear;
+      const conflictYear = this.year || originYr;
       const [budget, sections, meetings] = await Promise.all([
-        this.financesService.getBudget(targetYear, { skipExecution: true }).catch(() => null),
-        this.financesService.getSections(targetYear, { skipExecution: true }).catch(() => []),
-        this.financesService.getMeetings(targetYear, { skipExecution: true }).catch(() => [])
+        this.financesService.getBudget(conflictYear, { skipExecution: true }).catch(() => null),
+        this.financesService.getSections(conflictYear, { skipExecution: true }).catch(() => []),
+        this.financesService.getMeetings(conflictYear, { skipExecution: true }).catch(() => [])
       ]);
       const conflict = findCrossModuleCodeConflict({
         code: this.sectionCode.trim(),
@@ -218,11 +239,16 @@ export class SectionEditModalComponent implements OnInit, OnChanges, FinancesDra
       const payload = new SectionSubAccount({
         ...(this.section || {}),
         id: this.section?.id || `sec_${Date.now()}`,
-        year: this.section?.year || this.year,
-        sectionCode: this.sectionCode.trim(),
+        year: originYr,
+        originYear: originYr,
+        sectionCode: this.isSectionCodeEditable
+          ? this.sectionCode.trim()
+          : (this.section?.sectionCode || this.sectionCode.trim()),
         esnAccountsSectionCode: this.esnAccountsSectionCode.trim().toUpperCase() || undefined,
         sectionName: this.sectionName.trim(),
-        startingBalance: Number(this.startingBalance) || 0,
+        startingBalance: this.isStartingBalanceEditable
+          ? (Number(this.startingBalance) || 0)
+          : (Number(this.section?.startingBalance) || 0),
         sectionNips: this.sectionNips,
         universityName: this.universityName.trim(),
         universityNips: this.universityNips,
@@ -231,9 +257,12 @@ export class SectionEditModalComponent implements OnInit, OnChanges, FinancesDra
       });
 
       const prevCode = (this.section?.sectionCode || (this.section as any)?.code || '').trim().toLowerCase();
-      const nextCode = this.sectionCode.trim().toLowerCase();
+      const nextCode = payload.sectionCode.trim().toLowerCase();
       const codeRenamed = Boolean(this.section?.id && prevCode && prevCode !== nextCode);
-      const saved = await this.financesService.saveSection(payload, { codeRenamed });
+      const saved = await this.financesService.saveSection(payload, {
+        codeRenamed,
+        effectiveYear: this.year
+      });
       this.section = saved;
       this.isNew = false;
       this.initialSnapshot = this.buildSnapshot();

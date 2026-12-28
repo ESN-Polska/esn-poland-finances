@@ -8,8 +8,12 @@ import {
   Configurations,
   EmailTemplates,
   EmailTemplateTypes,
+  FIELD_PRESET_LABEL_MAX_LENGTH,
+  FieldPresetOption,
   formatSenderName,
-  isGuestInvitationExpired
+  GuestInvitation,
+  isGuestInvitationExpired,
+  matchesFieldPreset
 } from '../models/configurations.model';
 import { resolveUserNotificationEmail, User } from '../models/user.model';
 import { isEmailInBlockList } from './sesNotifications';
@@ -24,6 +28,7 @@ import {
 import { getAuthenticatedUser } from '../services/controllerAuth';
 import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
 import { logEntityChange, writeAuditLog } from '../services/auditLogService';
+import { logSesEmailSent } from '../services/sesEmailLogger';
 import { getWarsawTodayIso, resolveNbpEurRatesForDates } from '../services/nbpExchangeRate';
 import { signS3GetUrl } from '../services/s3SignedUrls';
 import {
@@ -47,6 +52,7 @@ const DDB_TABLES = {
   documentInbox: process.env.DDB_TABLE_document_inbox,
   subledgers: process.env.DDB_TABLE_financial_subledgers,
   fiscalReports: process.env.DDB_TABLE_fiscal_reports,
+  transactions: process.env.DDB_TABLE_cashflow_transactions,
   configurations: process.env.DDB_TABLE_configurations,
   users: process.env.DDB_TABLE_users
 };
@@ -135,7 +141,11 @@ class RequestsHandler extends ResourceController {
       }
 
       await this.signRequestAttachments(request);
-      return this.sanitizeRequestForUser(request, user);
+      const sanitized = this.sanitizeRequestForUser(request, user);
+      if (isOwner || this.canViewNotificationEmail(user)) {
+        await this.attachResolvedNotificationEmails([sanitized]);
+      }
+      return sanitized;
     }
 
     // List all requests if requested and user has view_all permissions
@@ -147,10 +157,14 @@ class RequestsHandler extends ResourceController {
       const items: any[] = await ddb.scan({
         TableName: DDB_TABLES.requests
       });
-      return items
+      const list = items
         .filter((x: any) => x.status !== 'DRAFT')
         .map((x: any) => this.sanitizeRequestForUser(new FinancialRequest(x), user))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      if (this.canViewNotificationEmail(user)) {
+        await this.attachResolvedNotificationEmails(list);
+      }
+      return list;
     }
 
     // List requests for a specific user (requires view_all permissions or self)
@@ -207,7 +221,7 @@ class RequestsHandler extends ResourceController {
       const candidateUserIds = Array.from(new Set(targetIdsToCheck));
 
       const rawItems = await this.queryRequestsByCandidateUserIds(candidateUserIds);
-      return rawItems
+      const list = rawItems
         .map((x: any) => new FinancialRequest(x))
         .filter((r: FinancialRequest) => {
           if (!includeDrafts && r.status === 'DRAFT') return false;
@@ -217,6 +231,10 @@ class RequestsHandler extends ResourceController {
         })
         .map((r: FinancialRequest) => this.sanitizeRequestForUser(r, user))
         .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      if (isTargetSelf || this.canViewNotificationEmail(user)) {
+        await this.attachResolvedNotificationEmails(list);
+      }
+      return list;
     }
 
     // List current user's requests using GSI across canonical user ID (no cross-guest email bleed)
@@ -226,14 +244,17 @@ class RequestsHandler extends ResourceController {
     ].filter(Boolean))) as string[];
 
     const rawItems = await this.queryRequestsByCandidateUserIds(candidateUserIds);
-    return rawItems
+    const list = rawItems
       .map((x: any) => new FinancialRequest(x))
       .filter((r: FinancialRequest) => r.isOwnedBy(user))
       .map((r: FinancialRequest) => this.sanitizeRequestForUser(r, user))
       .sort((a: FinancialRequest, b: FinancialRequest) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    await this.attachResolvedNotificationEmails(list);
+    return list;
   }
 
   private sanitizeRequestForUser(request: FinancialRequest, user: User): FinancialRequest {
+    request.userNotificationEmail = undefined;
     const canSeeGuestInvitationMeta =
       user.isAdministrator ||
       user.hasPermission(AppPermission.CONFIGURATIONS.GUESTS);
@@ -241,6 +262,76 @@ class RequestsHandler extends ResourceController {
       request.guestInvitationId = undefined;
     }
     return request;
+  }
+
+  private canViewNotificationEmail(user: User): boolean {
+    if (!user || user.isGuest) return false;
+    return Boolean(
+      user.isAdministrator ||
+        user.isManager ||
+        user.hasPermission(AppPermission.CONFIGURATIONS.USERS) ||
+        user.hasPermission(AppPermission.REQUESTS.MANAGE) ||
+        user.hasPermission(AppPermission.FINANCES.MANAGE) ||
+        user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+        user.hasPermission(AppPermission.FINANCES.DELEGATIONS)
+    );
+  }
+
+  private async attachResolvedNotificationEmails(requests: FinancialRequest[]): Promise<void> {
+    if (!DDB_TABLES.users || !requests.length) return;
+    const uniqueUserIds = Array.from(
+      new Set(
+        requests
+          .filter((r) => !r.isGuest && typeof r.userId === 'string' && r.userId.trim().length > 0)
+          .map((r) => r.userId.trim().toLowerCase())
+      )
+    );
+    if (uniqueUserIds.length === 0) return;
+
+    const usersById = new Map<string, any>();
+    try {
+      if (uniqueUserIds.length <= 10) {
+        const fetched = await Promise.all(
+          uniqueUserIds.map((uid) =>
+            getDdbRecordOrNull(ddb, {
+              TableName: DDB_TABLES.users,
+              Key: { userId: uid }
+            })
+          )
+        );
+        for (const rec of fetched) {
+          if (rec?.userId) {
+            usersById.set(String(rec.userId).toLowerCase(), rec);
+          }
+        }
+      } else {
+        const allUsers: any[] =
+          (await ddb.scan({
+            TableName: DDB_TABLES.users,
+            ProjectionExpression: 'userId, email, notificationEmail, isGuest'
+          })) || [];
+        for (const rec of allUsers) {
+          if (rec?.userId) {
+            usersById.set(String(rec.userId).toLowerCase(), rec);
+          }
+        }
+      }
+    } catch (err) {
+      this.logger.warn('Failed to resolve notification emails for requests', { err });
+      return;
+    }
+
+    for (const r of requests) {
+      if (r.isGuest || !r.userId) continue;
+      const rec = usersById.get(r.userId.trim().toLowerCase());
+      const resolved = resolveUserNotificationEmail(
+        rec ? { ...rec, isGuest: Boolean(r.isGuest || rec.isGuest) } : null,
+        r.userEmail
+      );
+      if (resolved) {
+        r.userNotificationEmail = resolved.toLowerCase();
+      }
+    }
   }
 
   private stripDocumentPayoutFields(documents: any): any {
@@ -268,6 +359,7 @@ class RequestsHandler extends ResourceController {
     }
     add(payload.delegationFormAttachment?.s3Key);
     for (const att of payload.ticketAttachments || []) add(att?.s3Key);
+    for (const att of payload.advanceAttachments || []) add(att?.s3Key);
     for (const att of payload.otherReceipts || []) add(att?.s3Key);
     add(payload.paymentConfirmationAttachment?.s3Key);
     for (const att of payload.paymentConfirmationAttachments || []) add(att?.s3Key);
@@ -348,6 +440,7 @@ class RequestsHandler extends ResourceController {
     delete body.statusHistory;
     delete body.submittedAt;
     delete body.threadEmailSubject;
+    delete body.userNotificationEmail;
     if (Array.isArray(body.documents)) {
       body.documents = this.stripDocumentPayoutFields(body.documents);
     }
@@ -356,11 +449,13 @@ class RequestsHandler extends ResourceController {
 
     const previewRequest = new FinancialRequest(body);
     if (user.isGuest) {
-      await this.assertActiveGuestSubmission(user, previewRequest, true);
+      const invitation = await this.assertActiveGuestSubmission(user, previewRequest, true);
+      this.enforceGuestLockedFields(body, invitation);
       if (status === 'DRAFT') {
         await this.assertGuestDraftLimit(user);
       }
     }
+    await this.assertAllowedPresetIds(user, body, null);
 
     let sequenceNumber: number | undefined;
     let requestId: string;
@@ -441,8 +536,8 @@ class RequestsHandler extends ResourceController {
     }
 
     if (request.status === 'SUBMITTED') {
-      await this.sendRequestNotificationEmail(request, 'SUBMITTED', 'Initial submission');
-      await this.sendManagerNewRequestNotifications(request);
+      await this.sendRequestNotificationEmail(request, 'SUBMITTED', 'Initial submission', user);
+      await this.sendManagerNewRequestNotifications(request, user);
     }
 
     await writeAuditLog(ddb, {
@@ -588,6 +683,7 @@ class RequestsHandler extends ResourceController {
         'userPreferredUsername',
         'userDisplayName',
         'userEmail',
+        'userNotificationEmail',
         'userAvatarURL',
         'extendedRoles',
         'isGuest',
@@ -622,7 +718,12 @@ class RequestsHandler extends ResourceController {
         ...updates
       });
       const isNewDraftSubmission = existing.status === 'DRAFT' && updatedStatus === 'SUBMITTED';
-      await this.assertActiveGuestSubmission(user, guestPreview, isNewDraftSubmission);
+      const invitation = await this.assertActiveGuestSubmission(user, guestPreview, isNewDraftSubmission);
+      this.enforceGuestLockedFields(updates, invitation);
+    }
+
+    if (canManage || !isAuthorizedPayout) {
+      await this.assertAllowedPresetIds(user, updates, existing);
     }
 
     let targetRequestId = existing.requestId;
@@ -746,6 +847,7 @@ class RequestsHandler extends ResourceController {
       delete updates.preferredLanguage;
     }
     delete updates.threadEmailSubject;
+    delete updates.userNotificationEmail;
 
     const updated = new FinancialRequest({
       ...existing,
@@ -871,14 +973,19 @@ class RequestsHandler extends ResourceController {
       await this.sendRequestNotificationEmail(
         updated,
         finalStatus,
-        emailComment
+        emailComment,
+        user
       );
       if (finalStatus === 'SUBMITTED') {
-        await this.sendManagerNewRequestNotifications(updated);
+        await this.sendManagerNewRequestNotifications(updated, user);
       }
     }
 
-    return this.sanitizeRequestForUser(updated, user);
+    const sanitized = this.sanitizeRequestForUser(updated, user);
+    if (isOwner || this.canViewNotificationEmail(user)) {
+      await this.attachResolvedNotificationEmails([sanitized]);
+    }
+    return sanitized;
   }
 
   /**
@@ -992,7 +1099,16 @@ class RequestsHandler extends ResourceController {
           Key: { userId: tokenUser.userId.toLowerCase() }
         });
         if (dbUser) {
-          return new User({ ...tokenUser, ...dbUser });
+          return new User({
+            ...tokenUser,
+            ...dbUser,
+            ...(tokenUser.guestPositionPresetId !== undefined
+              ? { guestPositionPresetId: tokenUser.guestPositionPresetId }
+              : {}),
+            ...(tokenUser.guestDefaultSourceOfFundingPresetId !== undefined
+              ? { guestDefaultSourceOfFundingPresetId: tokenUser.guestDefaultSourceOfFundingPresetId }
+              : {})
+          });
         }
       } catch (err) {
         this.logger.warn('Failed to load user record from DB in requests handler', err);
@@ -1048,11 +1164,84 @@ class RequestsHandler extends ResourceController {
     }
   }
 
+  private async assertAllowedPresetIds(
+    user: User,
+    payload: Record<string, any>,
+    existing: FinancialRequest | null
+  ): Promise<void> {
+    const posIdRaw = payload?.positionPresetId;
+    const fundIdRaw = payload?.sourceOfFundingPresetId;
+    const posId = typeof posIdRaw === 'string' ? posIdRaw.trim() : '';
+    const fundId = typeof fundIdRaw === 'string' ? fundIdRaw.trim() : '';
+    if (!posId && !fundId) return;
+    // Administrators and request managers may assign any configured preset when reviewing/editing requests
+    if (
+      user.isAdministrator ||
+      user.isManager ||
+      user.hasPermission(AppPermission.REQUESTS.MANAGE)
+    ) {
+      return;
+    }
+
+    const configs = await this.getConfigurations();
+    const checkOne = (
+      kind: 'position' | 'sourceOfFunding',
+      incomingId: string,
+      existingId: string | undefined,
+      presets: FieldPresetOption[] | undefined,
+      guestLockedId: string | undefined
+    ) => {
+      if (!incomingId) return;
+      if (existingId && incomingId === existingId.trim()) return;
+      if (user.isGuest && guestLockedId && incomingId === guestLockedId.trim()) return;
+      const preset = (presets || []).find(p => p && p.id === incomingId);
+      if (!preset) return;
+      if (!matchesFieldPreset(user, preset)) {
+        this.returnStatusCode = 403;
+        throw new HandledError(`Forbidden: ${kind} preset is not available for this user`);
+      }
+    };
+
+    checkOne(
+      'position',
+      posId,
+      existing?.positionPresetId,
+      configs?.requestsConfig?.positionPresets,
+      user.guestPositionPresetId
+    );
+    checkOne(
+      'sourceOfFunding',
+      fundId,
+      existing?.sourceOfFundingPresetId,
+      configs?.requestsConfig?.sourceOfFundingPresets,
+      user.guestDefaultSourceOfFundingPresetId
+    );
+  }
+
+  private enforceGuestLockedFields(
+    target: Record<string, any>,
+    invitation: GuestInvitation
+  ): void {
+    const lockedPos = String(invitation.position || '').trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH);
+    const lockedPosPresetId = String(invitation.positionPresetId || '').trim().slice(0, 100);
+    if (lockedPos || lockedPosPresetId) {
+      target.position = lockedPos || target.position || '';
+      target.positionPresetId = lockedPosPresetId || undefined;
+    }
+
+    const lockedFund = String(invitation.defaultSourceOfFunding || '').trim().slice(0, FIELD_PRESET_LABEL_MAX_LENGTH);
+    const lockedFundPresetId = String(invitation.defaultSourceOfFundingPresetId || '').trim().slice(0, 100);
+    if (lockedFund || lockedFundPresetId) {
+      target.sourceOfFunding = lockedFund || target.sourceOfFunding || '';
+      target.sourceOfFundingPresetId = lockedFundPresetId || undefined;
+    }
+  }
+
   private async assertActiveGuestSubmission(
     user: User,
     requestPreview: FinancialRequest,
     enforceSingleUse: boolean
-  ): Promise<void> {
+  ): Promise<GuestInvitation> {
     const configs = await this.getConfigurations();
     if (!configs.guestAccessEnabled) {
       throw new HandledError('Guest access is currently disabled');
@@ -1098,6 +1287,8 @@ class RequestsHandler extends ResourceController {
         throw new HandledError(`Total gross amount exceeds guest limit of ${maxAmount} PLN`);
       }
     }
+
+    return invitation;
   }
 
   private async assertGuestDraftLimit(user: User): Promise<void> {
@@ -1292,6 +1483,20 @@ class RequestsHandler extends ResourceController {
         }
       }
     }
+    if (request.advanceAttachments) {
+      for (const att of request.advanceAttachments) {
+        if (att.s3Key) {
+          att.url = await signKey(att.s3Key);
+        }
+      }
+    }
+    if (request.otherReceipts) {
+      for (const receipt of request.otherReceipts) {
+        if (receipt.s3Key) {
+          receipt.url = await signKey(receipt.s3Key);
+        }
+      }
+    }
     if (request.paymentConfirmationAttachment?.s3Key) {
       request.paymentConfirmationAttachment.url = await signKey(request.paymentConfirmationAttachment.s3Key);
     }
@@ -1439,7 +1644,8 @@ class RequestsHandler extends ResourceController {
   private async sendRequestNotificationEmail(
     request: FinancialRequest,
     targetStatus: string,
-    comment?: string
+    comment?: string,
+    actor?: User
   ): Promise<void> {
     if (targetStatus === 'DRAFT' || targetStatus === 'IN_REVIEW') return;
 
@@ -1653,6 +1859,24 @@ class RequestsHandler extends ResourceController {
               }
             }
           }));
+          await logSesEmailSent({
+            ddb,
+            stage: STAGE,
+            toAddresses: [recipientEmail],
+            replyToAddresses: replyTo,
+            templateName,
+            subject: emailSubject,
+            html: renderedHtml,
+            attachments: emailAttachments?.map((a) => a.filename),
+            actor,
+            entityType: 'REQUEST',
+            entityId: request.requestId,
+            entityLabel: `${request.requestId} (${request.requestType})`,
+            action: `SES_REQUEST_${targetStatus}`,
+            status: 'SENT',
+            event: this.event,
+            logsConfig: this.configurations?.logsConfig
+          });
           return;
         } catch (threadSendErr) {
           this.logger.error('Failed to send threaded email via SESv2, falling back to standard template send', threadSendErr);
@@ -1682,6 +1906,24 @@ class RequestsHandler extends ResourceController {
           }, {
             ...SES_CONFIG,
             sourceName: senderName
+          });
+          await logSesEmailSent({
+            ddb,
+            stage: STAGE,
+            toAddresses: [recipientEmail],
+            replyToAddresses: replyTo,
+            templateName,
+            subject: renderedSubject,
+            html: renderedHtml,
+            attachments: emailAttachments?.map((a) => a.filename),
+            actor,
+            entityType: 'REQUEST',
+            entityId: request.requestId,
+            entityLabel: `${request.requestId} (${request.requestType})`,
+            action: `SES_REQUEST_${targetStatus}`,
+            status: 'SENT',
+            event: this.event,
+            logsConfig: this.configurations?.logsConfig
           });
           return;
         } catch (rawErr) {
@@ -1717,6 +1959,23 @@ class RequestsHandler extends ResourceController {
           throw err;
         }
       }
+      await logSesEmailSent({
+        ddb,
+        ses,
+        stage: STAGE,
+        toAddresses: [recipientEmail],
+        replyToAddresses: replyTo,
+        templateName,
+        templateData,
+        actor,
+        entityType: 'REQUEST',
+        entityId: request.requestId,
+        entityLabel: `${request.requestId} (${request.requestType})`,
+        action: `SES_REQUEST_${targetStatus}`,
+        status: 'SENT',
+        event: this.event,
+        logsConfig: this.configurations?.logsConfig
+      });
     } catch (err) {
       // Non-blocking error handling: log error but don't fail the request operation
       this.logger.error('Failed to send request update email notification', err, {
@@ -1727,7 +1986,7 @@ class RequestsHandler extends ResourceController {
     }
   }
 
-  private async sendManagerNewRequestNotifications(request: FinancialRequest): Promise<void> {
+  private async sendManagerNewRequestNotifications(request: FinancialRequest, actor?: User): Promise<void> {
     if (!DDB_TABLES.users) return;
 
     try {
@@ -1832,6 +2091,23 @@ class RequestsHandler extends ResourceController {
             reviewerEmail: reviewer.email,
             templateName
           });
+          await logSesEmailSent({
+            ddb,
+            ses,
+            stage: STAGE,
+            toAddresses: [reviewer.email],
+            replyToAddresses: replyTo,
+            templateName,
+            templateData,
+            actor,
+            entityType: 'REQUEST',
+            entityId: request.requestId,
+            entityLabel: `${request.requestId} (${request.requestType})`,
+            action: 'SES_REQUEST_SUBMITTED_REVIEWER',
+            status: 'SENT',
+            event: this.event,
+            logsConfig: this.configurations?.logsConfig
+          });
         } catch (err: any) {
           if (err?.name === 'NotFoundException' || err?.message?.includes('does not exist')) {
             this.logger.warn(`Template ${templateName}-${STAGE} not found in SES, initializing from S3`, { templateName });
@@ -1846,6 +2122,23 @@ class RequestsHandler extends ResourceController {
               sourceName: senderName
             });
             this.logger.info(`Successfully initialized ${templateName}-${STAGE} from S3 and sent email`);
+            await logSesEmailSent({
+              ddb,
+              ses,
+              stage: STAGE,
+              toAddresses: [reviewer.email],
+              replyToAddresses: replyTo,
+              templateName,
+              templateData,
+              actor,
+              entityType: 'REQUEST',
+              entityId: request.requestId,
+              entityLabel: `${request.requestId} (${request.requestType})`,
+              action: 'SES_REQUEST_SUBMITTED_REVIEWER',
+              status: 'SENT',
+              event: this.event,
+              logsConfig: this.configurations?.logsConfig
+            });
           } else {
             this.logger.error('Failed to send reviewer email to user', err, {
               reviewerEmail: reviewer.email,

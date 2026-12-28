@@ -7,7 +7,7 @@ import {
   resolveCodeAllocationAmount,
   round2
 } from '@models/accounting-document.model';
-import { BankTransactionRecord, TransactionSettlement } from '@models/cashflow-transaction.model';
+import { BankTransactionRecord, isCashTransaction, TransactionSettlement } from '@models/cashflow-transaction.model';
 import {
   FiscalDailyReport,
   FiscalMonthlyReport,
@@ -18,17 +18,21 @@ import {
   AdvanceRecord,
   DelegationRecord,
   DocumentCompensationRecord,
+  GrantRecord,
   InternalTransfer,
   MeetingFolderRecord,
   MeetingRecord,
   SectionSubAccount,
   TermDeposit,
+  computeGrantExecution,
+  extractIsoYearFromDate,
   formatDelegationPurpose,
   getCompensationEffectiveDate,
   getDelegationCostsAmount,
   getMeetingFolderDisplayName,
   getTermDepositEffectiveStatus,
   getTermDepositYearAmounts,
+  isGrantVisibleInYear,
   isTermDepositVisibleInYear
 } from '@models/subledgers.model';
 import { applySectionExecutionForYear } from '@models/section-execution.util';
@@ -36,6 +40,7 @@ import { formatDateOption } from '../../../utils/date-utils';
 import {
   BudgetExportLanguage,
   CurrentBankBalances,
+  ExportOrganisationName,
   UnbudgetedCashFlowsSummary,
   computeCurrentBankBalances,
   computeSectionReservesBalance,
@@ -84,11 +89,12 @@ export type CashflowSheetId =
   | 'EUR_OUTFLOWS'
   | 'MEETINGS'
   | 'OPERATIONAL_BUDGETS'
-  | 'ADVANCES'
   | 'DELEGATIONS'
-  | 'SECTIONS'
+  | 'ADVANCES'
   | 'INTERNAL_TRANSFERS'
-  | 'TERM_DEPOSITS';
+  | 'TERM_DEPOSITS'
+  | 'SECTIONS'
+  | 'GRANTS';
 
 export type CashflowSheetGroupId =
   | 'BUDGET_AND_BALANCES'
@@ -98,7 +104,18 @@ export type CashflowSheetGroupId =
 
 export interface CashflowSheetOptionDef {
   id: CashflowSheetId;
-  subtab: 'BUDGET' | 'DOCUMENTS' | 'TRANSACTIONS' | 'FISCAL' | 'SUB_BUDGETS' | 'ADVANCES' | 'DELEGATIONS' | 'SECTIONS' | 'INTERNAL' | 'DEPOSITS';
+  subtab:
+    | 'BUDGET'
+    | 'DOCUMENTS'
+    | 'TRANSACTIONS'
+    | 'FISCAL'
+    | 'SUB_BUDGETS'
+    | 'ADVANCES'
+    | 'DELEGATIONS'
+    | 'SECTIONS'
+    | 'INTERNAL'
+    | 'DEPOSITS'
+    | 'GRANTS';
   labelKey: string;
 }
 
@@ -117,7 +134,8 @@ export interface FullCashflowXlsxInput {
   calculationMode?: 'NET' | 'GROSS';
   numberDisplayFormat?: 'STANDARD' | 'ACCOUNTING';
   dateFormat?: DateFormatOption;
-  budgetOrgName?: { en?: string; pl?: string };
+  budgetOrgName?: ExportOrganisationName;
+  appOrgName?: ExportOrganisationName;
   fallbackEurRate?: number;
   budget?: AnnualBudget | null;
   currentBalances?: CurrentBankBalances;
@@ -134,9 +152,12 @@ export interface FullCashflowXlsxInput {
   meetingFolders?: MeetingFolderRecord[];
   advances?: AdvanceRecord[];
   delegations?: DelegationRecord[];
+  /** Extra cross-year delegations used for multi-year Grants execution calculation. */
+  lookupDelegations?: DelegationRecord[];
   sections?: SectionSubAccount[];
   transfers?: InternalTransfer[];
   deposits?: TermDeposit[];
+  grants?: GrantRecord[];
 }
 
 const FULL_CASHFLOW_SHEET_NAME_DEFS: ReadonlyArray<{ id: CashflowSheetId; pl: string; en: string; both: string }> = [
@@ -154,11 +175,12 @@ const FULL_CASHFLOW_SHEET_NAME_DEFS: ReadonlyArray<{ id: CashflowSheetId; pl: st
   { id: 'EUR_OUTFLOWS', pl: 'Wydatki EUR', en: 'EUR Outflows', both: 'Wydatki EUR - EUR Outflows' },
   { id: 'MEETINGS', pl: 'Spotkania i projekty', en: 'Meetings & Projects', both: 'Spotkania - Meetings & Proj.' },
   { id: 'OPERATIONAL_BUDGETS', pl: 'Budżety operacyjne', en: 'Operational Budgets', both: 'Budż. oper. - Operat. Budgets' },
-  { id: 'ADVANCES', pl: 'Zaliczki', en: 'Advances', both: 'Zaliczki - Advances' },
+  { id: 'GRANTS', pl: 'Granty', en: 'Grants', both: 'Granty - Grants' },
   { id: 'DELEGATIONS', pl: 'Delegacje', en: 'Delegations', both: 'Delegacje - Delegations' },
-  { id: 'SECTIONS', pl: 'Sekcje', en: 'Sections', both: 'Sekcje - Sections' },
+  { id: 'ADVANCES', pl: 'Zaliczki', en: 'Advances', both: 'Zaliczki - Advances' },
   { id: 'INTERNAL_TRANSFERS', pl: 'Wewnętrzne', en: 'Internal Transfers', both: 'Wewnętrzne - Internal Transf.' },
-  { id: 'TERM_DEPOSITS', pl: 'Lokaty', en: 'Term Deposits', both: 'Lokaty - Term Deposits' }
+  { id: 'TERM_DEPOSITS', pl: 'Lokaty', en: 'Term Deposits', both: 'Lokaty - Term Deposits' },
+  { id: 'SECTIONS', pl: 'Sekcje', en: 'Sections', both: 'Sekcje - Sections' }
 ];
 
 export const ALL_CASHFLOW_SHEET_IDS: readonly CashflowSheetId[] = FULL_CASHFLOW_SHEET_NAME_DEFS.map((d) => d.id);
@@ -204,11 +226,12 @@ export const CASHFLOW_SHEET_GROUPS: readonly CashflowSheetGroupDef[] = [
     sheets: [
       { id: 'MEETINGS', subtab: 'SUB_BUDGETS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_MEETINGS' },
       { id: 'OPERATIONAL_BUDGETS', subtab: 'SUB_BUDGETS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_OPERATIONAL_BUDGETS' },
-      { id: 'ADVANCES', subtab: 'ADVANCES', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_ADVANCES' },
+      { id: 'GRANTS', subtab: 'GRANTS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_GRANTS' },
       { id: 'DELEGATIONS', subtab: 'DELEGATIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_DELEGATIONS' },
-      { id: 'SECTIONS', subtab: 'SECTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_SECTIONS' },
+      { id: 'ADVANCES', subtab: 'ADVANCES', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_ADVANCES' },
       { id: 'INTERNAL_TRANSFERS', subtab: 'INTERNAL', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_INTERNAL_TRANSFERS' },
-      { id: 'TERM_DEPOSITS', subtab: 'DEPOSITS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_TERM_DEPOSITS' }
+      { id: 'TERM_DEPOSITS', subtab: 'DEPOSITS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_TERM_DEPOSITS' },
+      { id: 'SECTIONS', subtab: 'SECTIONS', labelKey: 'FINANCES.MODALS.CASHFLOW_XLSX_EXPORT.SHEET_SECTIONS' }
     ]
   }
 ];
@@ -1338,6 +1361,9 @@ function renderBankTransactionsSheet(
     const hasBalanceAfter =
       tx.balanceAfter !== undefined && tx.balanceAfter !== null && Number.isFinite(Number(tx.balanceAfter));
     const balAfterVal = hasBalanceAfter ? round2(Number(tx.balanceAfter)) : '';
+    const accountLabel = isCashTransaction(tx)
+      ? `[Kasa PLN · ${tx.cashOperationNumber || 'KP/KW'}]`
+      : (tx.partyAccount || '');
 
     const vals = isEur
       ? [
@@ -1345,7 +1371,7 @@ function renderBankTransactionsSheet(
           formatIsoDate(tx.bookingDate),
           formatIsoDate(tx.operationDate),
           tx.partyName || '',
-          tx.partyAccount || '',
+          accountLabel,
           tx.transferTitle || '',
           absAmt,
           rate,
@@ -1361,7 +1387,7 @@ function renderBankTransactionsSheet(
           formatIsoDate(tx.bookingDate),
           formatIsoDate(tx.operationDate),
           tx.partyName || '',
-          tx.partyAccount || '',
+          accountLabel,
           tx.transferTitle || '',
           absAmt,
           balAfterVal,
@@ -1797,9 +1823,15 @@ function renderAdvancesSheet(
     sumUsedPln += usedPln;
     sumRemPln += remPln;
 
-    const docsText = (a.settledDocumentSummaries || [])
-      .map((d) => `${d.invoiceNumber || d.id} (${(Number(d.allocatedAmount) || 0).toFixed(2)} ${d.currency || curr})`)
-      .join('; ');
+    const docsParts = [
+      ...(a.settledDocumentSummaries || []).map(
+        (d) => `${d.invoiceNumber || d.id} (${(Number(d.allocatedAmount) || 0).toFixed(2)} ${d.currency || curr})`
+      ),
+      ...(a.settledDelegationSummaries || []).map(
+        (del) => `${txL(lang, 'Delegacja', 'Delegation')} ${del.sequenceNumber || del.id} (${(Number(del.allocatedAmount) || 0).toFixed(2)} PLN)`
+      )
+    ];
+    const docsText = docsParts.join('; ');
     const statusText =
       a.status === 'SETTLED'
         ? txL(lang, 'ROZLICZONA', 'SETTLED')
@@ -1869,23 +1901,504 @@ function renderAdvancesSheet(
   });
 }
 
+function renderGrantsSheet(
+  wb: ExcelJS.Workbook,
+  sheetName: string,
+  params: {
+    year: number;
+    grants: GrantRecord[];
+    docs: DocumentRecord[];
+    lookupDocs: DocumentRecord[];
+    delegations: DelegationRecord[];
+    lookupDelegations: DelegationRecord[];
+    allTxs: BankTransactionRecord[];
+    plnFmt: string;
+    signedPlnFmt: string;
+    dateStr: string;
+    cutoffIso?: string;
+    lang: BudgetExportLanguage;
+    ignoreYearFilter?: boolean;
+  }
+): void {
+  const {
+    year,
+    grants,
+    docs,
+    lookupDocs,
+    delegations,
+    lookupDelegations,
+    allTxs,
+    plnFmt,
+    signedPlnFmt,
+    dateStr,
+    cutoffIso,
+    lang,
+    ignoreYearFilter = false
+  } = params;
+
+  const visibleGrants = [...(grants || [])]
+    .filter((g) => {
+      if (ignoreYearFilter) return Boolean(g?.id);
+      if (!isGrantVisibleInYear(g, year)) return false;
+      if (cutoffIso && g.startDate && !isOnOrBeforeCutoff(g.startDate, cutoffIso)) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const sCmp = String(a.startDate || '').localeCompare(String(b.startDate || ''));
+      if (sCmp !== 0) return sCmp;
+      return String(a.code || a.name || '').localeCompare(String(b.code || b.name || ''), 'pl');
+    });
+
+  // Deduplicate documents across current and cross-year lookup pools, respecting cutoff date
+  const combinedDocsMap = new Map<string, DocumentRecord>();
+  for (const d of [...(docs || []), ...(lookupDocs || [])]) {
+    if (!d?.id) continue;
+    if (!isOnOrBeforeCutoff(d.issuedOn || d.saleDate, cutoffIso)) continue;
+    if (!combinedDocsMap.has(d.id)) {
+      combinedDocsMap.set(d.id, d);
+    }
+  }
+  const combinedDocs = Array.from(combinedDocsMap.values());
+
+  const combinedDelsMap = new Map<string, DelegationRecord>();
+  for (const d of [...(delegations || []), ...(lookupDelegations || [])]) {
+    if (!d?.id) continue;
+    if (!isOnOrBeforeCutoff(d.receivedDate, cutoffIso)) continue;
+    if (!combinedDelsMap.has(d.id)) {
+      combinedDelsMap.set(d.id, d);
+    }
+  }
+  const combinedDels = Array.from(combinedDelsMap.values());
+
+  const txById = new Map<string, BankTransactionRecord>();
+  for (const t of allTxs || []) {
+    if (t?.id) txById.set(t.id, t);
+  }
+
+  const totalCols = 14;
+  const lastCol = colLetter(totalCols);
+  const ws = wb.addWorksheet(sheetName, { views: [{ state: 'frozen', ySplit: 3 }] });
+  const title = `${txL(lang, 'GRANTY', 'GRANTS')} ${year}`;
+  applyWorksheetPrintSetup(ws, title, lang);
+  const verifier = new WorksheetFormulaVerifier(sheetName);
+
+  const r1 = ws.getRow(1);
+  r1.getCell(1).value = title;
+  ws.mergeCells(`A1:${lastCol}1`);
+  r1.height = 24;
+  styleRowCells(r1, totalCols, { fill: EXCEL_FILL.HEADER_BG, bold: true });
+  r1.getCell(1).font = { name: 'Calibri', size: 13, bold: true, color: { argb: FONT_COLOR.DARK } };
+  r1.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+
+  const r2 = ws.getRow(2);
+  r2.getCell(1).value = formatAsOfSubtitle(lang, dateStr, 'Liczba grantów', 'Grants count', visibleGrants.length);
+  ws.mergeCells(`A2:${lastCol}2`);
+  r2.height = 18;
+  styleRowCells(r2, totalCols, { fill: EXCEL_FILL.HEADER_BG, fontColor: FONT_COLOR.MUTED });
+  r2.getCell(1).font = { name: 'Calibri', size: 10, color: { argb: FONT_COLOR.MUTED } };
+  r2.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+
+  const writeSectionBanner = (rowIdx: number, text: string): void => {
+    const row = ws.getRow(rowIdx);
+    row.getCell(1).value = text;
+    ws.mergeCells(`A${rowIdx}:${lastCol}${rowIdx}`);
+    row.height = 20;
+    styleRowCells(row, totalCols, { fill: EXCEL_FILL.TOP_GROUP, bold: true, bottomBorder: BORDER_THIN });
+    row.getCell(1).alignment = { horizontal: 'left', vertical: 'middle' };
+  };
+
+  let curRow = 3;
+  writeSectionBanner(curRow++, `1. ${txL(lang, 'ZESTAWIENIE GRANTÓW', 'GRANTS SUMMARY')}`);
+
+  const s1Headers = localizeHeaders(lang, [
+    ['Lp.', 'No.'],
+    ['Kod grantu', 'Grant Code'],
+    ['Nazwa grantu', 'Grant Name'],
+    ['Grantodawca', 'Grantor'],
+    ['Nr umowy', 'Agreement No.'],
+    ['Okres', 'Period'],
+    ['Wal.', 'Curr.'],
+    ['Podstawa', 'Basis'],
+    ['Status', 'Status'],
+    ['Wypłaty (wal.)', 'Payouts (Curr.)'],
+    ['Plan z grantu', 'Grant Plan'],
+    ['Wykon. z grantu', 'Grant Exec.'],
+    ['Pozostało z grantu', 'Remaining Grant'],
+    ['Wykon. śr. własne', 'Own Funds Exec.']
+  ]);
+  const s1Align: Array<'left' | 'right' | 'center'> = [
+    'center', 'left', 'left', 'left', 'left', 'center', 'center', 'center', 'center',
+    'right', 'right', 'right', 'right', 'right'
+  ];
+
+  const h1Row = ws.getRow(curRow);
+  s1Headers.forEach((h, i) => {
+    const cell = h1Row.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { horizontal: s1Align[i], vertical: 'middle', wrapText: true };
+  });
+  h1Row.height = 24;
+  styleRowCells(h1Row, totalCols, { fill: EXCEL_FILL.HEADER_BG, bold: true, bottomBorder: BORDER_MEDIUM });
+  curRow++;
+
+  interface GrantBudgetItemRow {
+    grantCode: string;
+    grantName: string;
+    grantCurr: 'PLN' | 'EUR';
+    itemCode: string;
+    itemName: string;
+    grantPlanned: number;
+    grantExec: number;
+    ownPlanned: number;
+    ownExec: number;
+    description: string;
+  }
+  interface GrantCostExportRow {
+    grantCode: string;
+    itemName: string;
+    sourceKind: string;
+    date: string;
+    year: number;
+    number: string;
+    counterparty: string;
+    docCurr: string;
+    docFromGrant: number;
+    docOwnFunds: number;
+    rate?: number;
+    grantCurr: 'PLN' | 'EUR';
+    grantFromGrant: number;
+    grantOwnFunds: number;
+  }
+
+  const budgetItemRows: GrantBudgetItemRow[] = [];
+  const linkedCostRows: GrantCostExportRow[] = [];
+
+  if (visibleGrants.length === 0) {
+    const emptyR = ws.getRow(curRow);
+    emptyR.getCell(1).value = txL(lang, 'Brak grantów aktywnych w wybranym roku', 'No grants active in selected year');
+    ws.mergeCells(`A${curRow}:${lastCol}${curRow}`);
+    styleRowCells(emptyR, totalCols, { fontColor: FONT_COLOR.MUTED });
+    emptyR.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    emptyR.height = 22;
+    curRow++;
+  } else {
+    visibleGrants.forEach((g, idx) => {
+      const txSummaryById = new Map((g.payoutTxSummaries || []).map((s) => [s.id, s]));
+      const effectivePayouts = (g.payoutTxLinks || []).filter((l) => {
+        const tx = l?.txId ? txById.get(l.txId) : undefined;
+        if (tx) return isOnOrBeforeCutoff(tx.bookingDate || tx.operationDate, cutoffIso);
+        const sumTx = l?.txId ? txSummaryById.get(l.txId) : undefined;
+        if (sumTx) return isOnOrBeforeCutoff(sumTx.bookingDate || sumTx.operationDate, cutoffIso);
+        if (l?.exchangeDate) return isOnOrBeforeCutoff(l.exchangeDate, cutoffIso);
+        return true;
+      });
+      const grantForExec = new GrantRecord({ ...g, payoutTxLinks: effectivePayouts });
+      const exec = computeGrantExecution({
+        grant: grantForExec,
+        documents: combinedDocs,
+        delegations: combinedDels,
+        cutoffIso
+      });
+      const gCurr: 'PLN' | 'EUR' = g.currency === 'EUR' ? 'EUR' : 'PLN';
+      const amtFmt = gCurr === 'EUR' ? EUR_FORMAT : plnFmt;
+      const signedFmt = gCurr === 'EUR' ? EUR_FORMAT : signedPlnFmt;
+
+      const rIdx = curRow++;
+      const row = ws.getRow(rIdx);
+      const payouts = round2(exec.totalReceivedPayouts);
+      const gPlan = round2(exec.totalGrantPlanned);
+      const gExec = round2(exec.totalFromGrantExecuted);
+      const gRem = round2(gPlan - gExec);
+      const ownExec = round2(exec.totalOwnFundsExecuted);
+
+      const periodStr = [formatIsoDate(g.startDate), formatIsoDate(g.endDate)].filter(Boolean).join(' – ');
+      const basisLbl = g.calculationMode === 'NET' ? txL(lang, 'Netto', 'Net') : txL(lang, 'Brutto', 'Gross');
+      const statusLbl = g.status === 'SETTLED' ? txL(lang, 'Rozliczony', 'Settled') : txL(lang, 'Otwarty', 'Open');
+
+      row.getCell(1).value = idx + 1;
+      row.getCell(2).value = g.code || '';
+      row.getCell(3).value = g.name || '';
+      row.getCell(4).value = g.grantor || '';
+      row.getCell(5).value = g.agreementNumber || '';
+      row.getCell(6).value = periodStr;
+      row.getCell(7).value = gCurr;
+      row.getCell(8).value = basisLbl;
+      row.getCell(9).value = statusLbl;
+      row.getCell(10).value = payouts;
+      row.getCell(11).value = gPlan;
+      row.getCell(12).value = gExec;
+      row.getCell(13).value = { formula: `K${rIdx}-L${rIdx}`, result: gRem };
+      row.getCell(14).value = ownExec;
+
+      row.getCell(10).numFmt = amtFmt;
+      row.getCell(11).numFmt = amtFmt;
+      row.getCell(12).numFmt = amtFmt;
+      row.getCell(13).numFmt = signedFmt;
+      row.getCell(14).numFmt = amtFmt;
+      verifier.recordValue(11, rIdx, gPlan);
+      verifier.recordValue(12, rIdx, gExec);
+      verifier.addDiffCheck(13, rIdx, `K${rIdx}`, `L${rIdx}`, gRem, `K${rIdx}-L${rIdx}`);
+
+      s1Align.forEach((al, cIdx) => {
+        row.getCell(cIdx + 1).alignment = { horizontal: al, vertical: 'middle', wrapText: cIdx === 2 || cIdx === 3 };
+      });
+      styleRowCells(row, totalCols, { fill: idx % 2 === 1 ? 'FFF8FAFC' : undefined });
+
+      for (const bi of exec.items || []) {
+        budgetItemRows.push({
+          grantCode: g.code || '',
+          grantName: g.name || '',
+          grantCurr: gCurr,
+          itemCode: bi.code || '',
+          itemName: bi.name || '',
+          grantPlanned: round2(bi.grantPlannedAmount),
+          grantExec: round2(bi.fromGrantExecuted || 0),
+          ownPlanned: round2(bi.ownFundsPlannedAmount),
+          ownExec: round2(bi.ownFundsExecuted || 0),
+          description: bi.description || ''
+        });
+      }
+
+      for (const lc of exec.linkedCosts || []) {
+        linkedCostRows.push({
+          grantCode: g.code || '',
+          itemName: lc.grantBudgetItemName || lc.grantBudgetItemId || '',
+          sourceKind:
+            lc.sourceKind === 'DELEGATION'
+              ? txL(lang, 'Delegacja', 'Delegation')
+              : txL(lang, 'Dokument', 'Document'),
+          date: formatIsoDate(lc.date),
+          year: lc.year,
+          number: lc.number || '',
+          counterparty: lc.counterpartyOrPerson || '',
+          docCurr: lc.docCurrency || 'PLN',
+          docFromGrant: round2(lc.docFromGrantAmount),
+          docOwnFunds: round2(lc.docOwnFundsAmount),
+          rate: lc.exchangeRate,
+          grantCurr: gCurr,
+          grantFromGrant: round2(lc.grantFromGrantAmount),
+          grantOwnFunds: round2(lc.grantOwnFundsAmount)
+        });
+      }
+    });
+  }
+
+  // Blank separator row + Section 2: Grant Budget Items
+  curRow++;
+  writeSectionBanner(curRow++, `2. ${txL(lang, 'POZYCJE BUDŻETOWE GRANTÓW', 'GRANT BUDGET ITEMS')}`);
+
+  const s2Headers = localizeHeaders(lang, [
+    ['Lp.', 'No.'],
+    ['Kod grantu', 'Grant Code'],
+    ['Nazwa grantu', 'Grant Name'],
+    ['Kod pozycji', 'Item Code'],
+    ['Nazwa pozycji', 'Item Name'],
+    ['Wal.', 'Curr.'],
+    ['Plan z grantu', 'Grant Plan'],
+    ['Wykon. z grantu', 'Grant Exec.'],
+    ['Pozostało (grant)', 'Remaining (Grant)'],
+    ['Realizacja %', 'Exec. %'],
+    ['Plan śr. własne', 'Own Plan'],
+    ['Wykon. śr. własne', 'Own Exec.'],
+    ['Razem wykonanie', 'Total Exec.'],
+    ['Opis', 'Description']
+  ]);
+  const s2Align: Array<'left' | 'right' | 'center'> = [
+    'center', 'left', 'left', 'left', 'left', 'center',
+    'right', 'right', 'right', 'right', 'right', 'right', 'right', 'left'
+  ];
+
+  const h2Row = ws.getRow(curRow);
+  s2Headers.forEach((h, i) => {
+    const cell = h2Row.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { horizontal: s2Align[i], vertical: 'middle', wrapText: true };
+  });
+  h2Row.height = 24;
+  styleRowCells(h2Row, totalCols, { fill: EXCEL_FILL.HEADER_BG, bold: true, bottomBorder: BORDER_MEDIUM });
+  curRow++;
+
+  if (budgetItemRows.length === 0) {
+    const emptyR = ws.getRow(curRow);
+    emptyR.getCell(1).value = txL(lang, 'Brak pozycji budżetowych grantów', 'No grant budget items');
+    ws.mergeCells(`A${curRow}:${lastCol}${curRow}`);
+    styleRowCells(emptyR, totalCols, { fontColor: FONT_COLOR.MUTED });
+    emptyR.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    emptyR.height = 22;
+    curRow++;
+  } else {
+    budgetItemRows.forEach((bi, idx) => {
+      const rIdx = curRow++;
+      const row = ws.getRow(rIdx);
+      const amtFmt = bi.grantCurr === 'EUR' ? EUR_FORMAT : plnFmt;
+      const signedFmt = bi.grantCurr === 'EUR' ? EUR_FORMAT : signedPlnFmt;
+      const rem = round2(bi.grantPlanned - bi.grantExec);
+      const pct = bi.grantPlanned > 0 ? bi.grantExec / bi.grantPlanned : 0;
+      const totalExec = round2(bi.grantExec + bi.ownExec);
+
+      row.getCell(1).value = idx + 1;
+      row.getCell(2).value = bi.grantCode;
+      row.getCell(3).value = bi.grantName;
+      row.getCell(4).value = bi.itemCode;
+      row.getCell(5).value = bi.itemName;
+      row.getCell(6).value = bi.grantCurr;
+      row.getCell(7).value = bi.grantPlanned;
+      row.getCell(8).value = bi.grantExec;
+      row.getCell(9).value = { formula: `G${rIdx}-H${rIdx}`, result: rem };
+      row.getCell(10).value = { formula: `IF(G${rIdx}=0,0,H${rIdx}/G${rIdx})`, result: pct };
+      row.getCell(11).value = bi.ownPlanned;
+      row.getCell(12).value = bi.ownExec;
+      row.getCell(13).value = { formula: `H${rIdx}+L${rIdx}`, result: totalExec };
+      row.getCell(14).value = bi.description;
+
+      [7, 8, 11, 12, 13].forEach((c) => { row.getCell(c).numFmt = amtFmt; });
+      row.getCell(9).numFmt = signedFmt;
+      row.getCell(10).numFmt = PERCENT_FORMAT;
+      verifier.recordValue(7, rIdx, bi.grantPlanned);
+      verifier.recordValue(8, rIdx, bi.grantExec);
+      verifier.addDiffCheck(9, rIdx, `G${rIdx}`, `H${rIdx}`, rem, `G${rIdx}-H${rIdx}`);
+      verifier.recordValue(12, rIdx, bi.ownExec);
+      verifier.addSumPairCheck(13, rIdx, `H${rIdx}`, `L${rIdx}`, totalExec, `H${rIdx}+L${rIdx}`);
+
+      s2Align.forEach((al, cIdx) => {
+        row.getCell(cIdx + 1).alignment = { horizontal: al, vertical: 'middle', wrapText: cIdx === 4 || cIdx === 13 };
+      });
+      styleRowCells(row, totalCols, { fill: idx % 2 === 1 ? 'FFF8FAFC' : undefined });
+    });
+  }
+
+  // Blank separator row + Section 3: Linked Cost Documents & Delegations
+  curRow++;
+  writeSectionBanner(curRow++, `3. ${txL(lang, 'POWIĄZANE DOKUMENTY KOSZTÓW I DELEGACJE', 'LINKED COST DOCUMENTS & DELEGATIONS')}`);
+
+  const s3Headers = localizeHeaders(lang, [
+    ['Lp.', 'No.'],
+    ['Kod grantu', 'Grant Code'],
+    ['Pozycja budżetowa', 'Budget Item'],
+    ['Źródło', 'Source'],
+    ['Data', 'Date'],
+    ['Rok', 'Year'],
+    ['Numer / ID', 'Number / ID'],
+    ['Kontrahent / Osoba', 'Counterparty / Person'],
+    ['Wal. źr.', 'Src Curr.'],
+    ['Z grantu (źr.)', 'Grant (Src)'],
+    ['Śr. własne (źr.)', 'Own (Src)'],
+    ['Kurs', 'FX Rate'],
+    ['Z grantu (grant)', 'Grant (Grant Curr.)'],
+    ['Śr. własne (grant)', 'Own (Grant Curr.)']
+  ]);
+  const s3Align: Array<'left' | 'right' | 'center'> = [
+    'center', 'left', 'left', 'center', 'center', 'center', 'left', 'left',
+    'center', 'right', 'right', 'right', 'right', 'right'
+  ];
+
+  const h3Row = ws.getRow(curRow);
+  s3Headers.forEach((h, i) => {
+    const cell = h3Row.getCell(i + 1);
+    cell.value = h;
+    cell.alignment = { horizontal: s3Align[i], vertical: 'middle', wrapText: true };
+  });
+  h3Row.height = 24;
+  styleRowCells(h3Row, totalCols, { fill: EXCEL_FILL.HEADER_BG, bold: true, bottomBorder: BORDER_MEDIUM });
+  curRow++;
+
+  if (linkedCostRows.length === 0) {
+    const emptyR = ws.getRow(curRow);
+    emptyR.getCell(1).value = txL(lang, 'Brak dokumentów lub delegacji przypisanych do grantów', 'No documents or delegations assigned to grants');
+    ws.mergeCells(`A${curRow}:${lastCol}${curRow}`);
+    styleRowCells(emptyR, totalCols, { fontColor: FONT_COLOR.MUTED });
+    emptyR.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    emptyR.height = 22;
+    curRow++;
+  } else {
+    linkedCostRows.forEach((lc, idx) => {
+      const rIdx = curRow++;
+      const row = ws.getRow(rIdx);
+      const srcFmt = lc.docCurr === 'EUR' ? EUR_FORMAT : plnFmt;
+      const grantFmt = lc.grantCurr === 'EUR' ? EUR_FORMAT : plnFmt;
+
+      row.getCell(1).value = idx + 1;
+      row.getCell(2).value = lc.grantCode;
+      row.getCell(3).value = lc.itemName;
+      row.getCell(4).value = lc.sourceKind;
+      row.getCell(5).value = lc.date;
+      row.getCell(6).value = lc.year;
+      row.getCell(7).value = lc.number;
+      row.getCell(8).value = lc.counterparty;
+      row.getCell(9).value = lc.docCurr;
+      row.getCell(10).value = lc.docFromGrant;
+      row.getCell(11).value = lc.docOwnFunds;
+      row.getCell(12).value = lc.rate !== undefined && lc.rate > 0 ? lc.rate : '';
+      row.getCell(13).value = lc.grantFromGrant;
+      row.getCell(14).value = lc.grantOwnFunds;
+
+      row.getCell(10).numFmt = srcFmt;
+      row.getCell(11).numFmt = srcFmt;
+      if (lc.rate !== undefined && lc.rate > 0) {
+        row.getCell(12).numFmt = FX_RATE_FORMAT;
+      }
+      row.getCell(13).numFmt = grantFmt;
+      row.getCell(14).numFmt = grantFmt;
+
+      s3Align.forEach((al, cIdx) => {
+        row.getCell(cIdx + 1).alignment = { horizontal: al, vertical: 'middle', wrapText: cIdx === 2 || cIdx === 7 };
+      });
+      styleRowCells(row, totalCols, { fill: idx % 2 === 1 ? 'FFF8FAFC' : undefined });
+    });
+  }
+
+  const colWidths = [
+    { min: 6, max: 8 },
+    { min: 14, max: 20 },
+    { min: 22, max: 32 },
+    { min: 16, max: 24 },
+    { min: 14, max: 22 },
+    { min: 18, max: 24 },
+    { min: 14, max: 20 },
+    { min: 16, max: 26 },
+    { min: 14, max: 18 },
+    { min: 15, max: 19 },
+    { min: 15, max: 19 },
+    { min: 14, max: 18 },
+    { min: 16, max: 20 },
+    { min: 16, max: 22 }
+  ];
+  const effectiveWidths =
+    lang === 'both'
+      ? colWidths.map((w) => ({ ...w, max: Math.max(w.max + 10, w.min + 14) }))
+      : colWidths;
+  applyColumnWidths(ws, effectiveWidths);
+  registerSheetBoundsAndRowHeights(ws, totalCols, curRow - 1);
+  verifier.verifyAll();
+}
+
 function renderDelegationsSheet(
   wb: ExcelJS.Workbook,
   sheetName: string,
   params: {
     year: number;
     delegations: DelegationRecord[];
+    advances: AdvanceRecord[];
+    txs: BankTransactionRecord[];
     defaultDiemsCode: string;
     plnFmt: string;
     dateStr: string;
     lang: BudgetExportLanguage;
   }
 ): void {
-  const { year, delegations, defaultDiemsCode, plnFmt, dateStr, lang } = params;
-  // Match delegations-subtab.component.ts sorting (receivedDate || startDate), ascending oldest-first
+  const { year, delegations, advances, txs, defaultDiemsCode, plnFmt, dateStr, lang } = params;
+  const advanceMap = new Map<string, AdvanceRecord>();
+  for (const adv of advances) {
+    if (adv?.id) advanceMap.set(adv.id, adv);
+  }
+  const txMap = new Map<string, BankTransactionRecord>();
+  for (const tx of txs) {
+    if (tx?.id) txMap.set(tx.id, tx);
+  }
+  // Match delegations-subtab.component.ts sorting (receivedDate), ascending oldest-first
   const sorted = [...delegations].sort((a, b) => {
-    const dA = (a.receivedDate || a.startDate || '').substring(0, 10);
-    const dB = (b.receivedDate || b.startDate || '').substring(0, 10);
+    const dA = (a.receivedDate || '').substring(0, 10);
+    const dB = (b.receivedDate || '').substring(0, 10);
     const dCmp = dA.localeCompare(dB);
     if (dCmp !== 0) return dCmp;
     return String(a.sequenceNumber || '').localeCompare(String(b.sequenceNumber || ''), lang === 'en' ? 'en' : 'pl', { numeric: true });
@@ -1895,13 +2408,13 @@ function renderDelegationsSheet(
     ['Lp.', 'No.'], ['Data wpływu', 'Received Date'], ['Data rozliczenia', 'Settled Date'], ['Nr delegacji', 'Delegation No.'],
     ['Osoba delegowana', 'Delegate'], ['Funkcja', 'Role'], ['Cel i miejsce', 'Purpose & Destination'],
     ['Kod kosztów', 'Costs Code'], ['Kod diet', 'Per Diems Code'], ['Koszty (PLN)', 'Costs (PLN)'],
-    ['Diety (PLN)', 'Per Diems (PLN)'], ['Razem (PLN)', 'Total (PLN)'], ['Wypłata z banku', 'Bank Payout'],
+    ['Diety (PLN)', 'Per Diems (PLN)'], ['Razem (PLN)', 'Total (PLN)'], ['Rozliczenie', 'Settlement'],
     ['Powiązane dokumenty', 'Linked Documents'], ['Uwagi', 'Notes']
   ]);
   const alignments: Array<'left' | 'right' | 'center'> = [
     'center', 'center', 'center', 'left', 'left',
     'left', 'left', 'left', 'left',
-    'right', 'right', 'right', 'center', 'left', 'left'
+    'right', 'right', 'right', 'left', 'left', 'left'
   ];
   const { ws, verifier, totalCols } = initStandardSheet(
     wb,
@@ -1931,8 +2444,30 @@ function renderDelegationsSheet(
     const roleSection = [d.recipientSection, d.recipientRole].filter(Boolean).join(' • ');
     const destPurpose = formatDelegationPurpose(d);
 
+    const settlementParts: string[] = [];
+    if (d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId) {
+      const adv = advanceMap.get(d.linkedAdvanceId);
+      const advNum = d.linkedAdvanceSummary?.advanceNumber || adv?.advanceNumber || d.linkedAdvanceId.slice(0, 8);
+      const advAmt = round2(Number(d.linkedAdvanceAmount) || 0);
+      const showAdvAmt = advAmt > 0 && Math.abs(advAmt - total) > 0.01;
+      settlementParts.push(
+        `${txL(lang, 'Zaliczka', 'Advance')} ${advNum}${showAdvAmt ? ` (${advAmt.toFixed(2)} PLN)` : ''}`
+      );
+    }
+    if (d.payoutTxId) {
+      const ltx = txMap.get(d.payoutTxId);
+      const txDate = formatIsoDate(ltx?.bookingDate || d.payoutTxSummary?.bookingDate);
+      const txAmt = ltx ? round2(Math.abs(Number(ltx.amount) || 0)) : round2(Math.abs(Number(d.payoutTxSummary?.amount) || 0));
+      const txCurr = (ltx?.currency || d.payoutTxSummary?.currency || 'PLN').toUpperCase();
+      const showTxAmt = txAmt > 0 && (txCurr !== 'PLN' || Math.abs(txAmt - total) > 0.01);
+      settlementParts.push(
+        `${txL(lang, 'Przelew', 'Bank transfer')}${txDate ? ' ' + txDate : ''}${showTxAmt ? ` (${txAmt.toFixed(2)} ${txCurr})` : ''}`
+      );
+    }
+    const settlementText = settlementParts.join('; ');
+
     row.getCell(1).value = idx + 1;
-    row.getCell(2).value = formatIsoDate(d.receivedDate || d.startDate);
+    row.getCell(2).value = formatIsoDate(d.receivedDate);
     row.getCell(3).value = formatIsoDate(d.settledDate);
     row.getCell(4).value = d.sequenceNumber || '';
     row.getCell(5).value = d.recipientName || '';
@@ -1943,7 +2478,7 @@ function renderDelegationsSheet(
     row.getCell(10).value = costs;
     row.getCell(11).value = diems;
     row.getCell(12).value = { formula: `J${rIdx}+K${rIdx}`, result: total };
-    row.getCell(13).value = d.payoutTxId ? txL(lang, 'Tak', 'Yes') : txL(lang, 'Nie', 'No');
+    row.getCell(13).value = settlementText;
     row.getCell(14).value = docsText;
     row.getCell(15).value = d.notes || '';
 
@@ -1953,7 +2488,7 @@ function renderDelegationsSheet(
     verifier.addSumPairCheck(12, rIdx, `J${rIdx}`, `K${rIdx}`, total, `J${rIdx}+K${rIdx}`);
 
     alignments.forEach((al, cIdx) => {
-      row.getCell(cIdx + 1).alignment = { horizontal: al, vertical: 'middle', wrapText: cIdx === 6 || cIdx >= 13 };
+      row.getCell(cIdx + 1).alignment = { horizontal: al, vertical: 'middle', wrapText: cIdx === 6 || cIdx >= 12 };
     });
     styleRowCells(row, totalCols, { fill: idx % 2 === 1 ? 'FFF8FAFC' : undefined });
   });
@@ -1969,7 +2504,7 @@ function renderDelegationsSheet(
       { min: 13, max: 16 }, { min: 20, max: 30 }, { min: 16, max: 24 }, { min: 24, max: 40 },
       { min: 14, max: 18 }, { min: 14, max: 18 },
       { min: 15, max: 18 }, { min: 15, max: 18 }, { min: 16, max: 20 },
-      { min: 13, max: 15 }, { min: 22, max: 38 }, { min: 18, max: 34 }
+      { min: 18, max: 32 }, { min: 22, max: 38 }, { min: 18, max: 34 }
     ],
     emptyMessage: txL(lang, 'Brak delegacji w wybranym roku', 'No delegations in selected year'),
     lang,
@@ -2021,7 +2556,7 @@ function renderSectionsSheet(
   const { ws, verifier, totalCols } = initStandardSheet(
     wb,
     sheetName,
-    `${txL(lang, 'SUBKONTA SEKCJI (ŚRODKI POWIERZONE)', 'SECTION SUB-ACCOUNTS (TRUST FUNDS)')} ${year}`,
+    `${txL(lang, 'SUBKONTA SEKCJI', 'SECTION SUB-ACCOUNTS')} ${year}`,
     formatAsOfSubtitle(lang, dateStr, 'Liczba sekcji', 'Sections count', visible.length),
     headers,
     alignments,
@@ -2420,7 +2955,7 @@ function aggregateCodeFlowsForCutoff(params: {
   const delegationPayoutTxIds = new Set<string>();
   for (const del of delegations) {
     if (del.payoutTxId) delegationPayoutTxIds.add(del.payoutTxId);
-    const delDate = (del.settledDate || del.startDate || del.receivedDate || '').substring(0, 10);
+    const delDate = (del.settledDate || del.receivedDate || '').substring(0, 10);
     if (cutoffIso && delDate && delDate > cutoffIso) continue;
     const expAmt = getDelegationCostsAmount(del);
     const expCode = del.expensesBudgetCode || del.travelBudgetCode;
@@ -2676,7 +3211,7 @@ function recomputeSubBudgetsExecutionForCutoff(
     isOnOrBeforeCutoff(a.payoutDate || a.issuedDate, cutoffIso)
   );
   const delegations = (Array.isArray(input.delegations) ? input.delegations : []).filter((d) =>
-    isOnOrBeforeCutoff(d.receivedDate || d.startDate, cutoffIso)
+    isOnOrBeforeCutoff(d.receivedDate, cutoffIso)
   );
   const transfers = (Array.isArray(input.transfers) ? input.transfers : []).filter((tr) =>
     isOnOrBeforeCutoff(tr.date || tr.transferDate, cutoffIso)
@@ -2686,6 +3221,7 @@ function recomputeSubBudgetsExecutionForCutoff(
   );
   const rawMeetings = Array.isArray(input.meetings) ? input.meetings : [];
   const rawSections = Array.isArray(input.sections) ? input.sections : [];
+  const rawGrants = Array.isArray(input.grants) ? input.grants : [];
   const todayIso = new Date().toISOString().split('T')[0];
   const isHistoricalCutoff = cutoffIso < todayIso;
   const fallbackEurRate = Number(input.fallbackEurRate) || Number(budget?.openingBalances?.eurExchangeRate) || 1;
@@ -3005,7 +3541,39 @@ function recomputeSubBudgetsExecutionForCutoff(
     });
   }
 
-  // 15. Zaliczki
+  // 14b. Granty
+  if (hasSheet('GRANTS')) {
+    renderGrantsSheet(wb, sheetNameFor('GRANTS'), {
+      year: yr,
+      grants: rawGrants,
+      docs,
+      lookupDocs: Array.isArray(input.lookupDocuments) ? input.lookupDocuments : [],
+      delegations,
+      lookupDelegations: Array.isArray(input.lookupDelegations) ? input.lookupDelegations : [],
+      allTxs: [...txs, ...(Array.isArray(input.lookupTransactions) ? input.lookupTransactions : [])],
+      plnFmt,
+      signedPlnFmt,
+      dateStr,
+      cutoffIso,
+      lang
+    });
+  }
+
+  // 15. Delegacje
+  if (hasSheet('DELEGATIONS')) {
+    renderDelegationsSheet(wb, sheetNameFor('DELEGATIONS'), {
+      year: yr,
+      delegations,
+      advances,
+      txs,
+      defaultDiemsCode: budget.diemsBudgetLineCode || '',
+      plnFmt,
+      dateStr,
+      lang
+    });
+  }
+
+  // 16. Zaliczki
   if (hasSheet('ADVANCES')) {
     renderAdvancesSheet(wb, sheetNameFor('ADVANCES'), {
       year: yr,
@@ -3018,31 +3586,7 @@ function recomputeSubBudgetsExecutionForCutoff(
     });
   }
 
-  // 16. Delegacje
-  if (hasSheet('DELEGATIONS')) {
-    renderDelegationsSheet(wb, sheetNameFor('DELEGATIONS'), {
-      year: yr,
-      delegations,
-      defaultDiemsCode: budget.diemsBudgetLineCode || '',
-      plnFmt,
-      dateStr,
-      lang
-    });
-  }
-
-  // 17. Sekcje
-  if (hasSheet('SECTIONS')) {
-    renderSectionsSheet(wb, sheetNameFor('SECTIONS'), {
-      year: yr,
-      sections,
-      plnFmt,
-      signedPlnFmt,
-      dateStr,
-      lang
-    });
-  }
-
-  // 18. Wewnętrzne
+  // 17. Wewnętrzne
   if (hasSheet('INTERNAL_TRANSFERS')) {
     renderInternalTransfersSheet(wb, sheetNameFor('INTERNAL_TRANSFERS'), {
       year: yr,
@@ -3053,7 +3597,7 @@ function recomputeSubBudgetsExecutionForCutoff(
     });
   }
 
-  // 19. Lokaty
+  // 18. Lokaty
   if (hasSheet('TERM_DEPOSITS')) {
     renderDepositsSheet(wb, sheetNameFor('TERM_DEPOSITS'), {
       year: yr,
@@ -3067,7 +3611,77 @@ function recomputeSubBudgetsExecutionForCutoff(
     });
   }
 
+  // 19. Sekcje
+  if (hasSheet('SECTIONS')) {
+    renderSectionsSheet(wb, sheetNameFor('SECTIONS'), {
+      year: yr,
+      sections,
+      plnFmt,
+      signedPlnFmt,
+      dateStr,
+      lang
+    });
+  }
+
   const buffer = await finalizeWorkbookBuffer(wb);
   const filename = `cashflow_${yr}_${rawAsOfDate}_${lang}.xlsx`;
+  return { buffer, filename };
+}
+
+/**
+ * Generates a single-sheet `.xlsx` workbook containing the Grants sheet scoped to one grant
+ * for single-grant settlement ZIP packages ("paczka do sprawozdania").
+ */
+export async function generateSingleGrantXlsxBuffer(params: {
+  grant: GrantRecord;
+  documents?: DocumentRecord[];
+  delegations?: DelegationRecord[];
+  transactions?: BankTransactionRecord[];
+  lang: BudgetExportLanguage;
+  numberDisplayFormat?: 'STANDARD' | 'ACCOUNTING';
+  appOrgName?: ExportOrganisationName | null;
+}): Promise<{ buffer: ArrayBuffer; filename: string }> {
+  const ExcelJSModule = await loadExcelJs();
+  const wb = new ExcelJSModule.Workbook();
+  const grant = params.grant;
+  const yr =
+    extractIsoYearFromDate(grant.startDate) ||
+    Number(grant.year) ||
+    new Date().getFullYear();
+  const todayIso = new Date().toISOString().split('T')[0];
+  const dateStr = formatDateOption(todayIso, DATE_DISPLAY_FORMAT);
+  const lang: BudgetExportLanguage = params.lang || 'pl';
+  const numberDisplayFormat = params.numberDisplayFormat || 'STANDARD';
+  const plnFmt = numberDisplayFormat === 'ACCOUNTING' ? ACCOUNTING_PLN_FORMAT : STANDARD_PLN_FORMAT;
+  const signedPlnFmt =
+    numberDisplayFormat === 'ACCOUNTING' ? SIGNED_ACCOUNTING_PLN_FORMAT : SIGNED_STANDARD_PLN_FORMAT;
+  const sheetDef = FULL_CASHFLOW_SHEET_NAME_DEFS.find((d) => d.id === 'GRANTS');
+  const langKey = lang === 'en' ? 'en' : lang === 'both' ? 'both' : 'pl';
+  const sheetName = makeUniqueSheetName(sheetDef ? sheetDef[langKey] : 'GRANTS', new Set<string>());
+
+  renderGrantsSheet(wb, sheetName, {
+    year: yr,
+    grants: [grant],
+    docs: params.documents || [],
+    lookupDocs: [],
+    delegations: params.delegations || [],
+    lookupDelegations: [],
+    allTxs: params.transactions || [],
+    plnFmt,
+    signedPlnFmt,
+    dateStr,
+    cutoffIso: undefined,
+    lang,
+    ignoreYearFilter: true
+  });
+
+  const buffer = await finalizeWorkbookBuffer(wb);
+  const safeCode = String(grant.code || grant.id || 'grant')
+    .trim()
+    .replace(/[/\\:*?"<>|]+/g, '_');
+  const filename =
+    lang === 'en'
+      ? `00_Summary_${safeCode}.xlsx`
+      : `00_Zestawienie_${safeCode}.xlsx`;
   return { buffer, filename };
 }

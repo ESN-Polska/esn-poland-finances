@@ -1,6 +1,16 @@
 <ion-header class="ion-no-border">
   <ion-toolbar class="configSubnavToolbar">
     <ion-segment [scrollable]="true" [(ngModel)]="pageSection" (ionChange)="onPageSectionChange($event.detail.value)">
+      <ion-segment-button
+        *ngIf="showOverviewTab"
+        value="OVERVIEW"
+        class="overviewIconSegmentBtn"
+        [attr.title]="'CONFIGURATIONS.OVERVIEW.TAB_TITLE' | translate"
+        [attr.aria-label]="'CONFIGURATIONS.OVERVIEW.TAB_TITLE' | translate"
+      >
+        <ion-icon name="home-outline"></ion-icon>
+      </ion-segment-button>
+
       <ng-container *ngFor="let section of pageSections">
         <ion-segment-button *ngIf="canAccessPageSection(section)" [value]="section">
           <ion-label>{{ 'CONFIGURATIONS.PAGE_SECTIONS.' + section | translate }}</ion-label>
@@ -11,11 +21,134 @@
 </ion-header>
 
 <ion-content class="configContent">
-  <div class="maxWidthContainer" *ngIf="configurations">
+  <div
+    class="maxWidthContainer"
+    [class.maxWidthContainerWide]="pageSection === 'LOGS' || pageSection === 'OVERVIEW'"
+    *ngIf="configurations"
+  >
+    <!-- SUBTAB: OVERVIEW HUB (MAIN MENU) -->
+    <div *ngIf="pageSection === 'OVERVIEW'" class="configOverviewWrap">
+      <div class="overviewHero">
+        <div class="overviewHeroText">
+          <h1>{{ 'CONFIGURATIONS.OVERVIEW.HERO_TITLE' | translate }}</h1>
+          <p>{{ 'CONFIGURATIONS.OVERVIEW.HERO_SUBTITLE' | translate }}</p>
+        </div>
+        <div class="overviewSearchBox">
+          <ion-icon class="searchIcon" name="search-outline"></ion-icon>
+          <input
+            type="text"
+            class="overviewSearchInput"
+            [(ngModel)]="overviewSearchQuery"
+            [placeholder]="'CONFIGURATIONS.OVERVIEW.SEARCH_PLACEHOLDER' | translate"
+          />
+          <button
+            type="button"
+            class="overviewClearBtn"
+            *ngIf="overviewSearchQuery"
+            (click)="clearOverviewSearch()"
+            [attr.aria-label]="'COMMON.CLEAR' | translate"
+          >
+            <ion-icon name="close-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional Alert Banner when Application is Locked -->
+      <div class="overviewLockBanner" *ngIf="configurations.appLocked && canAccessPageSection('OPTIONS')">
+        <div class="overviewLockBannerBody">
+          <ion-icon name="lock-closed-outline"></ion-icon>
+          <div>
+            <strong>{{ 'CONFIGURATIONS.OVERVIEW.APP_LOCKED_BANNER_TITLE' | translate }}</strong>
+            <span>{{ 'CONFIGURATIONS.OVERVIEW.APP_LOCKED_BANNER_DESC' | translate }}</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          class="overviewLockActionBtn"
+          (click)="navigateFromOverview('OPTIONS', { anchorId: 'cfg-anchor-options-lock' })"
+        >
+          {{ 'CONFIGURATIONS.OVERVIEW.GO_TO_LOCK' | translate }}
+          <ion-icon name="arrow-forward-outline"></ion-icon>
+        </button>
+      </div>
+
+      <!-- Matched Subsection Shortcuts when Searching -->
+      <ng-container *ngIf="getOverviewMatchedShortcuts() as matchedShortcuts">
+        <div class="overviewShortcutsCard" *ngIf="matchedShortcuts.length > 0">
+          <div class="overviewShortcutsTitle">{{ 'CONFIGURATIONS.OVERVIEW.SHORTCUTS_TITLE' | translate }}</div>
+          <div class="overviewShortcutsRow">
+            <button
+              type="button"
+              class="overviewShortcutChip"
+              *ngFor="let sc of matchedShortcuts"
+              (click)="navigateFromOverview(sc.section, { anchorId: sc.anchorId, exportSubtab: sc.exportSubtab })"
+            >
+              <span>{{ sc.sectionTitleKey | translate }}</span>
+              <ion-icon name="arrow-forward-outline"></ion-icon>
+              <strong>{{ sc.labelKey | translate }}</strong>
+            </button>
+          </div>
+        </div>
+      </ng-container>
+
+      <!-- Grouped Configuration Tiles -->
+      <ng-container *ngIf="getOverviewGroups() as groups">
+        <div class="overviewGroupSection" *ngFor="let group of groups">
+          <div class="overviewGroupHeader">
+            <h2>{{ group.titleKey | translate }}</h2>
+            <span class="overviewGroupLine"></span>
+          </div>
+
+          <div class="overviewTilesGrid">
+            <button
+              type="button"
+              class="overviewTileCard"
+              *ngFor="let tile of group.tiles"
+              (click)="navigateFromOverview(tile.section)"
+            >
+              <div class="overviewTileTop">
+                <div class="overviewTileIconBox" [ngClass]="'tone-' + tile.color">
+                  <ion-icon [name]="tile.icon"></ion-icon>
+                </div>
+                <ion-icon class="overviewTileChevron" name="chevron-forward-outline"></ion-icon>
+              </div>
+
+              <div class="overviewTileBody">
+                <h3>{{ tile.titleKey | translate }}</h3>
+                <p>{{ tile.descKey | translate }}</p>
+              </div>
+
+              <div class="overviewPillsRow" *ngIf="tile.pills.length > 0">
+                <span
+                  class="overviewPill"
+                  *ngFor="let pill of tile.pills"
+                  [ngClass]="'pill-' + pill.tone"
+                >
+                  {{ pill.text }}
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        <div class="overviewEmptySearch" *ngIf="overviewSearchQuery.trim() && groups.length === 0">
+          <ion-icon name="search-outline"></ion-icon>
+          <p>{{ 'CONFIGURATIONS.OVERVIEW.NO_RESULTS' | translate }}</p>
+          <button type="button" class="overviewResetSearchBtn" (click)="clearOverviewSearch()">
+            {{ 'CONFIGURATIONS.OVERVIEW.CLEAR_SEARCH' | translate }}
+          </button>
+        </div>
+      </ng-container>
+    </div>
+
     <!-- SUBTAB: GUEST ACCESS -->
     <div *ngIf="pageSection === 'GUESTS'">
       <!-- Global Guest Policy -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-guests-policy"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-guests-policy'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.GUEST_ACCESS_TITLE' | translate }}</h2>
@@ -122,7 +255,11 @@
       </ion-list>
 
       <!-- Active Invitations & Links List -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-guests-invitations"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-guests-invitations'"
+      >
         <ion-list-header class="ion-padding-top">
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.GUEST_INVITATIONS' | translate }}</h2>
@@ -282,7 +419,11 @@
 
     <!-- SUBTAB: USERS (DIRECTORY & MODERATION) -->
     <div *ngIf="pageSection === 'USERS'">
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-users-directory"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-users-directory'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.USERS_DIRECTORY_TITLE' | translate }}</h2>
@@ -487,7 +628,11 @@
       </ng-container>
 
       <!-- Automatic Role Assignments (OAuth patterns) -->
-      <ion-list-header class="ion-padding-top">
+      <ion-list-header
+        class="ion-padding-top"
+        id="cfg-anchor-roles-auto"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-roles-auto'"
+      >
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.AUTOMATIC_ROLE_ASSIGNMENTS' | translate }}</h2>
           <p>{{ 'CONFIGURATIONS.AUTOMATIC_ROLE_ASSIGNMENTS_I' | translate }}</p>
@@ -522,7 +667,11 @@
       </ion-item>
 
       <!-- Administrators List -->
-      <ion-list-header class="ion-padding-top">
+      <ion-list-header
+        class="ion-padding-top"
+        id="cfg-anchor-roles-admins"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-roles-admins'"
+      >
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.ADMINISTRATORS' | translate }}</h2>
           <p>{{ 'CONFIGURATIONS.ADMINISTRATORS_I' | translate }}</p>
@@ -699,7 +848,11 @@
       </div>
 
       <!-- Custom Roles -->
-      <ion-list-header class="ion-padding-top">
+      <ion-list-header
+        class="ion-padding-top"
+        id="cfg-anchor-roles-custom"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-roles-custom'"
+      >
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.CUSTOM_ROLES' | translate }}</h2>
           <p>{{ 'CONFIGURATIONS.CUSTOM_ROLES_I' | translate }}</p>
@@ -748,7 +901,12 @@
     </ion-list>
 
     <!-- SUBTAB: RESOURCES -->
-    <ion-list class="aList" *ngIf="pageSection === 'RESOURCES'">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-resources-rules"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-resources-rules'"
+      *ngIf="pageSection === 'RESOURCES'"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.RESOURCES_TITLE' | translate }}</h2>
@@ -1022,7 +1180,12 @@
     </ion-list>
 
     <!-- SUBTAB: SES TEMPLATES -->
-    <ion-list class="aList" *ngIf="pageSection === 'TEMPLATES'">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-templates-ses"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-templates-ses'"
+      *ngIf="pageSection === 'TEMPLATES'"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES' | translate }}</h2>
@@ -1156,6 +1319,38 @@
           <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.REQUEST_REJECTED_I' | translate }}</p>
         </ion-label>
       </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.ADVANCE_SETTLEMENT_REQUESTED)">
+        <ion-icon name="wallet-outline" slot="start" color="warning"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.ADVANCE_SETTLEMENT_REQUESTED' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.ADVANCE_SETTLEMENT_REQUESTED_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER)">
+        <ion-icon name="document-attach-outline" slot="start" color="primary"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.ADVANCE_SETTLEMENT_CHANGES_REQUESTED)">
+        <ion-icon name="alert-circle-outline" slot="start" color="warning"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.ADVANCE_SETTLEMENT_CHANGES_REQUESTED' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.ADVANCE_SETTLEMENT_CHANGES_REQUESTED_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
+
+      <ion-item button detail (click)="openTemplateEmailModal(EmailTemplateTypes.ADVANCE_SETTLEMENT_ACCEPTED)">
+        <ion-icon name="checkmark-done-circle-outline" slot="start" color="success"></ion-icon>
+        <ion-label class="ion-text-wrap">
+          <h3>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.ADVANCE_SETTLEMENT_ACCEPTED' | translate }}</h3>
+          <p>{{ 'CONFIGURATIONS.EMAIL_TEMPLATES_TYPES.ADVANCE_SETTLEMENT_ACCEPTED_I' | translate }}</p>
+        </ion-label>
+      </ion-item>
     </ion-list>
 
     <!-- SUBTAB: EXPORTS -->
@@ -1163,6 +1358,10 @@
       <!-- Exports Subnav Tabs -->
       <div class="exportsSubnavWrap">
         <ion-segment [(ngModel)]="exportSubtab" class="exportsSubnavSegment">
+          <ion-segment-button value="DOCUMENTS">
+            <ion-icon name="documents-outline"></ion-icon>
+            <ion-label>{{ 'CONFIGURATIONS.EXPORTS_SUBTAB_DOCUMENTS' | translate }}</ion-label>
+          </ion-segment-button>
           <ion-segment-button value="REQUESTS">
             <ion-icon name="document-text-outline"></ion-icon>
             <ion-label>{{ 'COMMON.REQUESTS' | translate }}</ion-label>
@@ -1174,10 +1373,227 @@
         </ion-segment>
       </div>
 
-      <!-- SUBTAB 1: REQUESTS EXPORTS (CSV / EXCEL) -->
+      <!-- SUBTAB 1: DOCUMENTS EXPORTS (IDENTITY, FOOTER & LOGO) -->
+      <div *ngIf="exportSubtab === 'DOCUMENTS'">
+        <!-- Missing Required Fields Warning Banner (only shown when something required is empty) -->
+        <ion-list class="aList" *ngIf="isExportDocumentsMissingBannerVisible">
+          <ion-item color="warning" lines="none">
+            <ion-icon name="alert-circle-outline" slot="start"></ion-icon>
+            <ion-label class="ion-text-wrap">
+              {{ 'CONFIGURATIONS.EXPORTS_DOC_MISSING_BANNER' | translate }}
+            </ion-label>
+          </ion-item>
+        </ion-list>
+
+        <!-- Required Document Entity Settings -->
+        <ion-list
+          class="aList"
+          id="cfg-anchor-exports-entity"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-exports-entity'"
+        >
+          <ion-list-header>
+            <ion-label>
+              <h2>{{ 'CONFIGURATIONS.EXPORTS_DOC_ENTITY_TITLE' | translate }}</h2>
+              <p>{{ 'CONFIGURATIONS.EXPORTS_DOC_ENTITY_I' | translate }}</p>
+            </ion-label>
+          </ion-list-header>
+
+          <!-- Document Export Organisation Name (English) -->
+          <ion-item class="resourceItem" *ngIf="isLanguageAvailable('en')">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_EN' | translate }} *</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput"
+                  readonly
+                  [value]="configurations.exportOrganisationName?.en || ''"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportOrganisationName('en')"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportOrganisationName('en')"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+            <ion-note slot="helper">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_EN_I' | translate }}</ion-note>
+          </ion-item>
+
+          <!-- Document Export Organisation Name (Polish) -->
+          <ion-item class="resourceItem" *ngIf="isLanguageAvailable('pl')">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_PL' | translate }} *</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput"
+                  readonly
+                  [value]="configurations.exportOrganisationName?.pl || ''"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportOrganisationName('pl')"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportOrganisationName('pl')"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+            <ion-note slot="helper">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NAME_PL_I' | translate }}</ion-note>
+          </ion-item>
+
+          <!-- Document Export Organisation NIP -->
+          <ion-item class="resourceItem">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NIP' | translate }} *</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput font-mono"
+                  readonly
+                  [value]="formattedExportNip"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportOrganisationNip()"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportOrganisationNip()"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+            <ion-note slot="helper">{{ 'CONFIGURATIONS.EXPORTS_DOC_ORG_NIP_I' | translate }}</ion-note>
+          </ion-item>
+        </ion-list>
+
+        <!-- PDF Footer & Branding (Optional) -->
+        <ion-list class="aList ion-margin-top">
+          <ion-list-header>
+            <ion-label>
+              <h2>{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_TITLE' | translate }}</h2>
+              <p>{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_I' | translate }}</p>
+            </ion-label>
+          </ion-list-header>
+
+          <!-- Right PDF Footer Mode Toggle -->
+          <ion-item>
+            <ion-label class="ion-text-wrap">
+              {{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_ALWAYS_ORG' | translate }}
+              <p>{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_ALWAYS_ORG_I' | translate }}</p>
+            </ion-label>
+            <ion-toggle
+              slot="end"
+              [disabled]="!canModifyExports()"
+              [checked]="configurations.exportPdfFooterMode === 'ORGANISATION_NAME'"
+              (ionChange)="toggleExportPdfFooterMode($event.detail.checked)"
+            ></ion-toggle>
+          </ion-item>
+
+          <!-- Right PDF Footer Organisation Name (English) -->
+          <ion-item class="resourceItem" *ngIf="isLanguageAvailable('en')">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_NAME_EN' | translate }}</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput"
+                  readonly
+                  [value]="configurations.exportFooterOrganisationName?.en || ''"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportFooterOrganisationName('en')"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportFooterOrganisationName('en')"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+          </ion-item>
+
+          <!-- Right PDF Footer Organisation Name (Polish) -->
+          <ion-item class="resourceItem" *ngIf="isLanguageAvailable('pl')">
+            <div class="stackedActionContent">
+              <div class="stackedActionLabel">{{ 'CONFIGURATIONS.EXPORTS_DOC_FOOTER_NAME_PL' | translate }}</div>
+              <div class="stackedActionMain">
+                <ion-input
+                  class="stackedActionInput"
+                  readonly
+                  [value]="configurations.exportFooterOrganisationName?.pl || ''"
+                  [placeholder]="'COMMON.NOT_SET_LEAVE_BLANK' | translate"
+                  (click)="canModifyExports() && changeExportFooterOrganisationName('pl')"
+                ></ion-input>
+                <div class="stackedActionButtons" *ngIf="canModifyExports()">
+                  <ion-button
+                    fill="clear"
+                    size="small"
+                    color="medium"
+                    (click)="changeExportFooterOrganisationName('pl')"
+                    [title]="'COMMON.EDIT' | translate"
+                  >
+                    <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+          </ion-item>
+
+          <!-- Organisation Logo -->
+          <ion-item class="logoConfigItem">
+            <div class="logoConfigLayout">
+              <div class="logoConfigText">
+                <div class="logoConfigTitle">{{ 'CONFIGURATIONS.ORGANISATION_LOGO' | translate }}</div>
+                <p class="logoConfigDesc">{{ 'CONFIGURATIONS.ORGANISATION_LOGO_I' | translate }}</p>
+              </div>
+              <div class="logoConfigControls">
+                <ion-thumbnail class="logoThumbnail">
+                  <ion-img [src]="configurations.organisationLogoURL || app.getOrganisationLogo()"></ion-img>
+                </ion-thumbnail>
+                <input #organisationLogoInput type="file" accept="image/*" style="display: none" (change)="uploadOrganisationLogo($event)" />
+                <div class="logoConfigButtons" *ngIf="canModifyExports()">
+                  <ion-button fill="clear" size="small" color="medium" (click)="organisationLogoInput.click()">
+                    <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
+                  </ion-button>
+                  <ion-button fill="clear" size="small" color="danger" (click)="resetOrganisationLogo()" *ngIf="configurations.organisationLogoURL">
+                    <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+                  </ion-button>
+                </div>
+              </div>
+            </div>
+          </ion-item>
+        </ion-list>
+      </div>
+
+      <!-- SUBTAB 2: REQUESTS EXPORTS (CSV / EXCEL) -->
       <div *ngIf="exportSubtab === 'REQUESTS'">
         <!-- Format and Locale Options -->
-        <ion-list class="aList">
+        <ion-list
+          class="aList"
+          id="cfg-anchor-exports-csv"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-exports-csv'"
+        >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.EXPORTS_FORMAT_TITLE' | translate }}</h2>
@@ -1396,7 +1812,12 @@
       <!-- SUBTAB 2: BANK TRANSFERS EXPORT (.TXT / ERSTE BANK) -->
       <div *ngIf="exportSubtab === 'BANK'">
         <!-- Bank Transfer Export Settings (.txt / Erste Bank Polska) -->
-        <ion-list class="aList" *ngIf="configurations.bankExportSettings">
+        <ion-list
+          class="aList"
+          id="cfg-anchor-exports-bank"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-exports-bank'"
+          *ngIf="configurations.bankExportSettings"
+        >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.BANK_EXPORT_TITLE' | translate }}</h2>
@@ -1699,7 +2120,11 @@
     </div>
 
     <!-- SUBTAB: LOGS -->
-    <div *ngIf="pageSection === 'LOGS'">
+    <div
+      *ngIf="pageSection === 'LOGS'"
+      id="cfg-anchor-logs"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-logs'"
+    >
       <app-logs-panel
         [logsConfig]="configurations.logsConfig"
         [canEditRetention]="canEditLogsRetention()"
@@ -1708,7 +2133,12 @@
     </div>
 
     <!-- SUBTAB: OPTIONS -->
-    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS'">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-options-display"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-options-display'"
+      *ngIf="pageSection === 'OPTIONS'"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.DISPLAY_OPTIONS' | translate }}</h2>
@@ -1939,31 +2369,6 @@
         </div>
       </ion-item>
 
-      <!-- Organisation Logo -->
-      <ion-item class="logoConfigItem">
-        <div class="logoConfigLayout">
-          <div class="logoConfigText">
-            <div class="logoConfigTitle">{{ 'CONFIGURATIONS.ORGANISATION_LOGO' | translate }}</div>
-            <p class="logoConfigDesc">{{ 'CONFIGURATIONS.ORGANISATION_LOGO_I' | translate }}</p>
-          </div>
-          <div class="logoConfigControls">
-            <ion-thumbnail class="logoThumbnail">
-              <ion-img [src]="configurations.organisationLogoURL || app.getOrganisationLogo()"></ion-img>
-            </ion-thumbnail>
-            <input #organisationLogoInput type="file" accept="image/*" style="display: none" (change)="uploadOrganisationLogo($event)" />
-            <div class="logoConfigButtons" *ngIf="canModifyOptions()">
-              <ion-button fill="clear" size="small" color="medium" (click)="organisationLogoInput.click()">
-                <ion-icon name="cloud-upload-outline" slot="icon-only"></ion-icon>
-              </ion-button>
-              <ion-button fill="clear" size="small" color="danger" (click)="resetOrganisationLogo()" *ngIf="configurations.organisationLogoURL">
-                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
-              </ion-button>
-            </div>
-          </div>
-        </div>
-      </ion-item>
-
-
       <!-- Users Origin Display Preference -->
       <ion-item>
         <ion-label position="stacked">{{ 'CONFIGURATIONS.ORIGIN_DISPLAY_PREFERENCE' | translate }}</ion-label>
@@ -1990,7 +2395,12 @@
     </ion-list>
 
     <!-- SUBTAB: OPTIONS - APPLICATION LOCKING -->
-    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS'">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-options-lock"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-options-lock'"
+      *ngIf="pageSection === 'OPTIONS'"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.APP_LOCK_SECTION' | translate }}</h2>
@@ -2079,7 +2489,12 @@
     </ion-list>
 
     <!-- SUBTAB: OPTIONS - PAGE SECTIONS ORDER (Users with full configurations rights) -->
-    <ion-list class="aList" *ngIf="pageSection === 'OPTIONS' && canReorderPageSections()">
+    <ion-list
+      class="aList"
+      id="cfg-anchor-options-order"
+      [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-options-order'"
+      *ngIf="pageSection === 'OPTIONS' && canReorderPageSections()"
+    >
       <ion-list-header>
         <ion-label>
           <h2>{{ 'CONFIGURATIONS.PAGE_SECTIONS_ORDER' | translate }}</h2>
@@ -2106,7 +2521,12 @@
 
     <!-- SUBTAB: REQUESTS MODULE SETTINGS -->
     <div *ngIf="pageSection === 'REQUESTS'">
-      <ion-list class="aList" *ngIf="configurations.requestsConfig">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-requests-general"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-requests-general'"
+        *ngIf="configurations.requestsConfig"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.REQUESTS_MODULE_SETTINGS_TITLE' | translate }}</h2>
@@ -2178,12 +2598,200 @@
           <ion-note slot="helper">{{ 'CONFIGURATIONS.MAX_FINANCIAL_AMOUNT_I' | translate }}</ion-note>
         </ion-item>
       </ion-list>
+
+      <!-- Predefined Positions -->
+      <ion-list
+        class="aList"
+        id="cfg-anchor-requests-positions"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-requests-positions'"
+        *ngIf="configurations.requestsConfig"
+      >
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.POSITION_PRESETS_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.POSITION_PRESETS_I' | translate }}</p>
+          </ion-label>
+          <ion-button
+            *ngIf="canModifyRequestsConfig()"
+            fill="solid"
+            color="primary"
+            size="small"
+            (click)="openFieldPresetModal('position')"
+          >
+            <ion-icon name="add-outline" slot="start"></ion-icon>
+            {{ 'COMMON.ADD' | translate }}
+          </ion-button>
+        </ion-list-header>
+
+        <ion-item *ngIf="getFieldPresets('position').length === 0" class="presetEmptyItem">
+          <ion-label class="ion-text-wrap">{{ 'CONFIGURATIONS.PRESETS_EMPTY' | translate }}</ion-label>
+        </ion-item>
+
+        <ion-reorder-group
+          *ngIf="getFieldPresets('position').length > 0"
+          [disabled]="!canModifyRequestsConfig()"
+          (ionItemReorder)="reorderFieldPresets('position', $event)"
+        >
+          <ion-item
+            *ngFor="let preset of getFieldPresets('position'); trackBy: trackByPresetId"
+            class="presetListItem"
+            [class.presetDisabled]="!preset.enabled"
+          >
+            <ion-reorder slot="start" *ngIf="canModifyRequestsConfig()"></ion-reorder>
+            <ion-label class="ion-text-wrap">
+              <div class="presetTitleRow">
+                <span class="presetTitle">{{ getPresetPrimaryLabel(preset) }}</span>
+                <ion-badge
+                  mode="ios"
+                  [color]="preset.visibility === 'PUBLIC' ? 'success' : 'warning'"
+                  class="presetBadge"
+                >
+                  {{
+                    (preset.visibility === 'PUBLIC'
+                      ? 'CONFIGURATIONS.PRESET_VISIBILITY_PUBLIC'
+                      : 'CONFIGURATIONS.PRESET_VISIBILITY_RESTRICTED'
+                    ) | translate
+                  }}
+                </ion-badge>
+                <ion-badge mode="ios" color="medium" class="presetBadge" *ngIf="!preset.enabled">
+                  {{ 'CONFIGURATIONS.PRESET_HIDDEN_BADGE' | translate }}
+                </ion-badge>
+              </div>
+              <p class="presetMeta">{{ getPresetSecondaryLabel(preset) }}</p>
+              <p class="presetRulesSummary" *ngIf="preset.visibility === 'RESTRICTED'">
+                {{ getPresetRulesSummary(preset) }}
+              </p>
+            </ion-label>
+            <div slot="end" class="presetActions" *ngIf="canModifyRequestsConfig()">
+              <ion-toggle
+                [checked]="preset.enabled"
+                (ionChange)="toggleFieldPreset('position', preset, $event.detail.checked)"
+                [title]="'CONFIGURATIONS.PRESET_ENABLED' | translate"
+              ></ion-toggle>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="medium"
+                (click)="openFieldPresetModal('position', preset)"
+                [title]="'COMMON.EDIT' | translate"
+              >
+                <ion-icon name="pencil" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="danger"
+                (click)="deleteFieldPreset('position', preset)"
+                [title]="'COMMON.DELETE' | translate"
+              >
+                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+            </div>
+          </ion-item>
+        </ion-reorder-group>
+      </ion-list>
+
+      <!-- Predefined Sources of Funding -->
+      <ion-list
+        class="aList"
+        id="cfg-anchor-requests-funding"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-requests-funding'"
+        *ngIf="configurations.requestsConfig"
+      >
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FUNDING_PRESETS_TITLE' | translate }}</h2>
+            <p>{{ 'CONFIGURATIONS.FUNDING_PRESETS_I' | translate }}</p>
+          </ion-label>
+          <ion-button
+            *ngIf="canModifyRequestsConfig()"
+            fill="solid"
+            color="primary"
+            size="small"
+            (click)="openFieldPresetModal('sourceOfFunding')"
+          >
+            <ion-icon name="add-outline" slot="start"></ion-icon>
+            {{ 'COMMON.ADD' | translate }}
+          </ion-button>
+        </ion-list-header>
+
+        <ion-item *ngIf="getFieldPresets('sourceOfFunding').length === 0" class="presetEmptyItem">
+          <ion-label class="ion-text-wrap">{{ 'CONFIGURATIONS.PRESETS_EMPTY' | translate }}</ion-label>
+        </ion-item>
+
+        <ion-reorder-group
+          *ngIf="getFieldPresets('sourceOfFunding').length > 0"
+          [disabled]="!canModifyRequestsConfig()"
+          (ionItemReorder)="reorderFieldPresets('sourceOfFunding', $event)"
+        >
+          <ion-item
+            *ngFor="let preset of getFieldPresets('sourceOfFunding'); trackBy: trackByPresetId"
+            class="presetListItem"
+            [class.presetDisabled]="!preset.enabled"
+          >
+            <ion-reorder slot="start" *ngIf="canModifyRequestsConfig()"></ion-reorder>
+            <ion-label class="ion-text-wrap">
+              <div class="presetTitleRow">
+                <span class="presetTitle">{{ getPresetPrimaryLabel(preset) }}</span>
+                <ion-badge
+                  mode="ios"
+                  [color]="preset.visibility === 'PUBLIC' ? 'success' : 'warning'"
+                  class="presetBadge"
+                >
+                  {{
+                    (preset.visibility === 'PUBLIC'
+                      ? 'CONFIGURATIONS.PRESET_VISIBILITY_PUBLIC'
+                      : 'CONFIGURATIONS.PRESET_VISIBILITY_RESTRICTED'
+                    ) | translate
+                  }}
+                </ion-badge>
+                <ion-badge mode="ios" color="medium" class="presetBadge" *ngIf="!preset.enabled">
+                  {{ 'CONFIGURATIONS.PRESET_HIDDEN_BADGE' | translate }}
+                </ion-badge>
+              </div>
+              <p class="presetMeta">{{ getPresetSecondaryLabel(preset) }}</p>
+              <p class="presetRulesSummary" *ngIf="preset.visibility === 'RESTRICTED'">
+                {{ getPresetRulesSummary(preset) }}
+              </p>
+            </ion-label>
+            <div slot="end" class="presetActions" *ngIf="canModifyRequestsConfig()">
+              <ion-toggle
+                [checked]="preset.enabled"
+                (ionChange)="toggleFieldPreset('sourceOfFunding', preset, $event.detail.checked)"
+                [title]="'CONFIGURATIONS.PRESET_ENABLED' | translate"
+              ></ion-toggle>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="medium"
+                (click)="openFieldPresetModal('sourceOfFunding', preset)"
+                [title]="'COMMON.EDIT' | translate"
+              >
+                <ion-icon name="pencil" slot="icon-only"></ion-icon>
+              </ion-button>
+              <ion-button
+                fill="clear"
+                size="small"
+                color="danger"
+                (click)="deleteFieldPreset('sourceOfFunding', preset)"
+                [title]="'COMMON.DELETE' | translate"
+              >
+                <ion-icon name="trash-outline" slot="icon-only"></ion-icon>
+              </ion-button>
+            </div>
+          </ion-item>
+        </ion-reorder-group>
+      </ion-list>
     </div>
 
     <!-- SUBTAB: FINANCES -->
     <div *ngIf="pageSection === 'FINANCES'">
       <!-- General Calculation Settings -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-general"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-general'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_GENERAL_TITLE' | translate }}</h2>
@@ -2381,30 +2989,82 @@
             <ion-select-option value="ERSTE_BANK_POLSKA">{{ 'CONFIGURATIONS.FINANCES_CSV_SCHEME_ERSTE' | translate }}</ion-select-option>
           </ion-select>
         </ion-item>
+
+        <!-- Cash Desk Petty Cash Limit (PLN) -->
+        <ion-item class="resourceItem">
+          <div class="stackedActionContent">
+            <div class="stackedActionLabel">{{ 'CONFIGURATIONS.FINANCES_CASH_DESK_PETTY_LIMIT' | translate }}</div>
+            <div class="stackedActionMain">
+              <ion-input
+                class="stackedActionInput"
+                readonly
+                [value]="(configurations.financesConfig?.cashDeskPettyCashLimitPln ?? 1000) > 0 ? formatMoney(configurations.financesConfig?.cashDeskPettyCashLimitPln ?? 1000) : ('CONFIGURATIONS.FINANCES_CASH_DESK_PETTY_LIMIT_OFF' | translate)"
+                (click)="canModifyFinances() && changeCashDeskPettyCashLimit()"
+              ></ion-input>
+              <div class="stackedActionButtons" *ngIf="canModifyFinances()">
+                <ion-button
+                  fill="clear"
+                  size="small"
+                  color="medium"
+                  (click)="changeCashDeskPettyCashLimit()"
+                  [title]="'COMMON.EDIT' | translate"
+                >
+                  <ion-icon name="pencil" slot="icon-only"></ion-icon>
+                </ion-button>
+              </div>
+            </div>
+          </div>
+          <ion-note slot="helper">{{ 'CONFIGURATIONS.FINANCES_CASH_DESK_PETTY_LIMIT_I' | translate }}</ion-note>
+        </ion-item>
       </ion-list>
 
-      <!-- Budget Opening Balances Lock Management -->
-      <ion-list class="aList">
+      <!-- Shared Fiscal Year Scope Selector (applies to Opening Balances & Year Closure) -->
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-year"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-year'"
+      >
         <ion-list-header>
           <ion-label>
-            <h2>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_TITLE' | translate }}</h2>
-            <p>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_I' | translate }}</p>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_YEAR_SCOPE_TITLE' | translate }} ({{ selectedOpeningBalanceYear }})</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_YEAR_SCOPE_I' | translate }}</p>
           </ion-label>
         </ion-list-header>
 
-        <!-- Year selection -->
-        <ion-item>
-          <ion-label position="stacked">{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate }}</ion-label>
-          <ion-select
-            interface="popover"
-            [(ngModel)]="selectedOpeningBalanceYear"
-            (ionChange)="loadOpeningBalanceForYear(selectedOpeningBalanceYear)"
-          >
-            <ion-select-option *ngFor="let yr of availableFinancesYears" [value]="yr">
-              {{ yr }}
-            </ion-select-option>
-          </ion-select>
+        <ion-item class="yearScopeSelectItem">
+          <ion-icon slot="start" name="calendar-outline" color="primary"></ion-icon>
+          <div class="yearScopeControlWrap">
+            <span class="yearScopeLabel">{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate }}</span>
+            <ion-select
+              class="yearScopeSelect"
+              interface="popover"
+              [attr.aria-label]="'CONFIGURATIONS.FINANCES_OPENING_BALANCE_YEAR' | translate"
+              [(ngModel)]="selectedOpeningBalanceYear"
+              (ionChange)="loadOpeningBalanceForYear(selectedOpeningBalanceYear)"
+              [disabled]="isSavingOpeningBalances || isUpdatingOpeningBalanceLock || isLoadingClosingDefaults"
+            >
+              <ion-select-option *ngFor="let yr of availableFinancesYears" [value]="yr">
+                {{ yr }}
+              </ion-select-option>
+            </ion-select>
+          </div>
+          <ion-spinner *ngIf="isOpeningBalanceLoading" slot="end" name="crescent" color="primary"></ion-spinner>
         </ion-item>
+        <ion-progress-bar *ngIf="isOpeningBalanceLoading" type="indeterminate" color="primary"></ion-progress-bar>
+      </ion-list>
+
+      <!-- Budget Opening Balances Lock Management -->
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-opening"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-opening'"
+      >
+        <ion-list-header>
+          <ion-label>
+            <h2>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_TITLE' | translate }} ({{ selectedOpeningBalanceYear }})</h2>
+            <p>{{ 'CONFIGURATIONS.FINANCES_OPENING_BALANCES_I' | translate }}</p>
+          </ion-label>
+        </ion-list-header>
 
         <!-- Status Item -->
         <ion-item class="statusSummaryItem">
@@ -2435,16 +3095,200 @@
           </div>
         </ion-item>
 
-        <!-- Current Balances preview if budget loaded -->
-        <ion-item *ngIf="openingBalanceBudgetMap[selectedOpeningBalanceYear]?.openingBalances as ob">
+        <!-- Current Balances preview / full editor -->
+        <ion-item class="actionRowItem" *ngIf="isOpeningBalanceLockedForYear(selectedOpeningBalanceYear) && openingBalanceBudgetMap[selectedOpeningBalanceYear]?.openingBalances as ob">
           <ion-label class="ion-text-wrap">
             <p class="openingBalancePreviewText">
               PLN: {{ formatMoney(ob.bankPln) }} •
               EUR: {{ formatMoney(ob.bankEurInPln) }} •
               {{ 'COMMON.TERM_DEPOSITS' | translate }}: {{ formatMoney(ob.termDepositsPln) }} •
+              {{ 'COMMON.CASH_DESK_PLN' | translate }}: {{ formatMoney(ob.cashDeskPln || 0) }} •
+              {{ 'CONFIGURATIONS.FINANCES_OB_SECTION_RESERVES_SHORT' | translate }}: {{ formatMoney(ob.sectionReservesStartingBalance) }} •
               <strong>{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}: {{ formatMoney(ob.totalOpeningBalance) }}</strong>
             </p>
           </ion-label>
+        </ion-item>
+
+        <ion-item *ngIf="!canManageOpeningBalances()">
+          <ion-icon slot="start" name="information-circle-outline" color="medium"></ion-icon>
+          <ion-label class="ion-text-wrap">
+            <p>{{ 'CONFIGURATIONS.FINANCES_OB_MANAGE_REQUIRED' | translate }}</p>
+          </ion-label>
+        </ion-item>
+
+        <!-- Full Opening Balances Editor (FINANCES.MANAGE required, unlocked & open year) -->
+        <ion-item class="actionRowItem" *ngIf="canManageOpeningBalances() && !isOpeningBalanceLockedForYear(selectedOpeningBalanceYear) && !isYearClosedInConfig(selectedOpeningBalanceYear)">
+          <div class="openingBalancesEditorCard" [class.obLoading]="isOpeningBalanceLoading">
+            <div class="obEditorHeader">
+              <div>
+                <h3>{{ 'CONFIGURATIONS.FINANCES_OB_EDITOR_TITLE' | translate:{ year: selectedOpeningBalanceYear } }}</h3>
+                <p>{{ 'CONFIGURATIONS.FINANCES_OB_EDITOR_SUBTITLE' | translate:{ year: selectedOpeningBalanceYear } }}</p>
+              </div>
+              <ion-button
+                *ngIf="canLoadClosingFromPrevYear(selectedOpeningBalanceYear)"
+                fill="outline"
+                size="small"
+                color="primary"
+                (click)="loadClosingBalancesFromPrevYear(selectedOpeningBalanceYear)"
+                [disabled]="isLoadingClosingDefaults || isSavingOpeningBalances || isOpeningBalanceLoading"
+              >
+                <ion-icon slot="start" name="sync-outline"></ion-icon>
+                {{ 'CONFIGURATIONS.FINANCES_OB_LOAD_PREV_BTN' | translate:{ prevYear: selectedOpeningBalanceYear - 1 } }}
+              </ion-button>
+            </div>
+
+            <div class="obEditorGrid">
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'COMMON.PLN_BANK_ACCOUNT' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('bankPln')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
+                    (click)="resetOpeningBalanceField('bankPln')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.bankPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
+                <span class="obComputedHint" *ngIf="prevClosingDefaults">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.bankPlnStartingBalance) } }}
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'FINANCES.BUDGET.BANK_EUR_LABEL' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('bankEur')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
+                    (click)="resetOpeningBalanceField('bankEur')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <div class="obEurPairRow">
+                  <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.bankEur" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" placeholder="EUR" />
+                  <input type="number" step="0.0001" class="obNumInput" [(ngModel)]="openingBalancesDraft.eurExchangeRate" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" placeholder="NBP" />
+                  <ion-button fill="clear" size="small" (click)="refreshDraftNbpRate(selectedOpeningBalanceYear)" [disabled]="isLoadingClosingDefaults || isOpeningBalanceLoading || isSavingOpeningBalances">
+                    <ion-icon slot="icon-only" name="refresh-outline"></ion-icon>
+                  </ion-button>
+                </div>
+                <span class="obComputedHint">
+                  = <strong>{{ formatMoney(draftBankEurInPln) }}</strong>
+                  <span *ngIf="openingBalancesDraft.eurExchangeDate"> · NBP ({{ openingBalancesDraft.eurExchangeDate }})</span>
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'COMMON.TERM_DEPOSITS' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('deposits')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
+                    (click)="resetOpeningBalanceField('deposits')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.termDepositsPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
+                <span class="obComputedHint" *ngIf="prevClosingDefaults">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.termDepositsStartingBalance) } }}
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'CONFIGURATIONS.FINANCES_OB_SECTION_RESERVES' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('sections')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
+                    (click)="resetOpeningBalanceField('sections')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.sectionReservesPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
+                <span class="obComputedHint" *ngIf="prevClosingDefaults">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.sectionReservesStartingBalance) } }}
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'CONFIGURATIONS.FINANCES_OB_CASH_DESK' | translate }}</label>
+                  <button
+                    *ngIf="isDraftFieldDiffFromPrevClosing('cashDesk')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
+                    (click)="resetOpeningBalanceField('cashDesk')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RESET_COMPUTED' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.cashDeskPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
+                <span class="obComputedHint" *ngIf="prevClosingDefaults">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_COMPUTED_ON_PREV' | translate:{ prevYear: prevClosingDefaults.prevYear, val: formatMoney(prevClosingDefaults.cashDeskStartingBalance) } }}
+                </span>
+              </div>
+
+              <div class="obEditorField">
+                <div class="obFieldLabelRow">
+                  <label>{{ 'CONFIGURATIONS.FINANCES_OB_SURPLUS_CARRYOVER' | translate }}</label>
+                  <button
+                    *ngIf="prevClosingDefaults && isDraftFieldDiffFromPrevClosing('surplus')"
+                    type="button"
+                    class="obResetLinkBtn"
+                    [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances"
+                    (click)="resetOpeningBalanceField('surplus')"
+                  >
+                    {{ 'CONFIGURATIONS.FINANCES_OB_RECALC_FORMULA' | translate }}
+                  </button>
+                </div>
+                <input type="number" step="0.01" class="obNumInput" [(ngModel)]="openingBalancesDraft.unspentSurplusPln" [disabled]="isOpeningBalanceLoading || isSavingOpeningBalances" />
+                <span class="obComputedHint">
+                  {{ 'CONFIGURATIONS.FINANCES_OB_SURPLUS_FORMULA_HINT' | translate:{ val: formatMoney(draftSurplusFormulaPln) } }}
+                </span>
+              </div>
+            </div>
+
+            <div class="obEditorFooter">
+              <div class="obTotalSummary">
+                <span>{{ 'FINANCES.BUDGET.OPENING_BALANCE' | translate }}:</span>
+                <strong>{{ formatMoney(draftTotalOpeningBalance) }}</strong>
+              </div>
+              <div class="obEditorActions">
+                <ion-button
+                  fill="outline"
+                  color="primary"
+                  size="small"
+                  (click)="saveOpeningBalancesFromConfig(selectedOpeningBalanceYear, false)"
+                  [disabled]="isSavingOpeningBalances || isOpeningBalanceLoading"
+                >
+                  <ion-icon slot="start" name="save-outline"></ion-icon>
+                  {{ 'CONFIGURATIONS.FINANCES_OB_SAVE_BTN' | translate }}
+                </ion-button>
+                <ion-button
+                  fill="solid"
+                  color="success"
+                  size="small"
+                  (click)="saveOpeningBalancesFromConfig(selectedOpeningBalanceYear, true)"
+                  [disabled]="isSavingOpeningBalances || isOpeningBalanceLoading"
+                >
+                  <ion-icon slot="start" name="lock-closed-outline"></ion-icon>
+                  {{ 'CONFIGURATIONS.FINANCES_OB_SAVE_AND_LOCK_BTN' | translate }}
+                </ion-button>
+              </div>
+            </div>
+          </div>
         </ion-item>
 
         <!-- Lock / Unlock Action Button -->
@@ -2505,7 +3349,11 @@
       </ion-list>
 
       <!-- Year Closure & Financial Reporting Attachments -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-closure"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-closure'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_YEAR_CLOSURE_TITLE' | translate }} ({{ selectedOpeningBalanceYear }})</h2>
@@ -2530,7 +3378,7 @@
           <ion-toggle
             #yearClosedToggle
             slot="end"
-            [disabled]="!canModifyFinances() || !!uploadingClosedYearSlot"
+            [disabled]="!canModifyFinances() || !!uploadingClosedYearSlot || isOpeningBalanceLoading"
             [checked]="isYearClosedInConfig(selectedOpeningBalanceYear)"
             (ionChange)="onYearClosedToggleChange(selectedOpeningBalanceYear, $event, yearClosedToggle)"
           ></ion-toggle>
@@ -2643,11 +3491,67 @@
             </ng-container>
           </div>
         </ion-item>
+
+        <!-- Frozen Audit Archive (Cashflow XLSX + Documents ZIP) -->
+        <ion-item class="actionRowItem">
+          <div class="actionRowLayout">
+            <div class="actionRowBody">
+              <h3>{{ 'CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_TITLE' | translate }}</h3>
+              <p>{{ 'CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_HINT' | translate }}</p>
+              <p class="archivedHintText" *ngIf="isYearClosedInConfig(selectedOpeningBalanceYear) && getClosedYearSlotFiles(selectedOpeningBalanceYear, 'auditArchive').length > 0">
+                <ion-icon name="lock-closed-outline"></ion-icon>
+                {{ 'CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_LOCKED_HINT' | translate }}
+              </p>
+              <div class="closedYearFilesList" *ngIf="getClosedYearSlotFiles(selectedOpeningBalanceYear, 'auditArchive') as auditFiles">
+                <div class="closedYearFileChip chip-audit-archive" *ngFor="let att of auditFiles; let i = index">
+                  <a
+                    *ngIf="att.url || att.s3Key"
+                    [href]="att.url"
+                    [appProtectedAttachment]="att"
+                    attachmentContextType="closed_year"
+                    [attachmentContextId]="'' + selectedOpeningBalanceYear"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {{ att.fileName || att.name || 'Archive' }}
+                  </a>
+                  <span *ngIf="!att.url && !att.s3Key">{{ att.fileName || att.name || 'Archive' }}</span>
+                  <button
+                    *ngIf="canRemoveClosedYearSlotFile(selectedOpeningBalanceYear, 'auditArchive')"
+                    type="button"
+                    class="closedYearFileRemoveBtn"
+                    (click)="removeClosedYearFile(selectedOpeningBalanceYear, 'auditArchive', i)"
+                    [title]="'COMMON.DELETE' | translate"
+                  >
+                    <ion-icon name="close-circle-outline"></ion-icon>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <ng-container *ngIf="canGenerateAuditArchive(selectedOpeningBalanceYear)">
+              <ion-button
+                class="wrapActionBtn actionRowBtn"
+                fill="outline"
+                size="small"
+                (click)="generateClosedYearAuditArchive(selectedOpeningBalanceYear)"
+                [disabled]="!!uploadingClosedYearSlot"
+              >
+                <ion-icon slot="start" name="archive-outline"></ion-icon>
+                {{ 'CONFIGURATIONS.FINANCES_AUDIT_ARCHIVE_GENERATE_BTN' | translate }}
+              </ion-button>
+            </ng-container>
+          </div>
+        </ion-item>
       </ion-list>
 
 
       <!-- KSeF 2.0 Integration & Certificate -->
-      <ion-list class="aList" *ngIf="canReadKsef() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-ksef"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-ksef'"
+        *ngIf="canReadKsef() && !ksefConfigLoaded && (ksefStatusLoading || ksefStatusLoadError)"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
@@ -2672,7 +3576,12 @@
         </ion-item>
       </ion-list>
 
-      <ion-list class="aList" *ngIf="ksefConfigLoaded && configurations.financesConfig?.ksefConfig as ksef">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-ksef"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-ksef'"
+        *ngIf="ksefConfigLoaded && configurations.financesConfig?.ksefConfig as ksef"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_KSEF_TITLE' | translate }}</h2>
@@ -2980,7 +3889,11 @@
       </ion-list>
 
       <!-- Overdue Payment Reminder Template -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-reminders"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-reminders'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_REMINDER_TITLE' | translate }}</h2>
@@ -3170,7 +4083,11 @@
       </ion-list>
 
       <!-- Finances Subtabs Reordering -->
-      <ion-list class="aList">
+      <ion-list
+        class="aList"
+        id="cfg-anchor-finances-order"
+        [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-finances-order'"
+      >
         <ion-list-header>
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.FINANCES_SUBTABS_ORDER_TITLE' | translate }}</h2>
@@ -3222,7 +4139,11 @@
           </ion-item>
         </ng-container>
 
-        <ion-list-header [class.ion-padding-top]="assignedContextsService.canUserPreviewAll">
+        <ion-list-header
+          id="cfg-anchor-section-portal"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-section-portal'"
+          [class.ion-padding-top]="assignedContextsService.canUserPreviewAll"
+        >
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.SECTION_PORTAL_TITLE' | translate }}</h2>
             <p>{{ 'CONFIGURATIONS.SECTION_PORTAL_I' | translate }}</p>
@@ -3288,7 +4209,11 @@
           </ion-item>
         </ng-container>
 
-        <ion-list-header [class.ion-padding-top]="assignedContextsService.canUserPreviewAll">
+        <ion-list-header
+          id="cfg-anchor-budget-portal"
+          [class.cfgAnchorHighlighted]="highlightedConfigAnchorId === 'cfg-anchor-budget-portal'"
+          [class.ion-padding-top]="assignedContextsService.canUserPreviewAll"
+        >
           <ion-label>
             <h2>{{ 'CONFIGURATIONS.BUDGET_PORTAL_TITLE' | translate }}</h2>
             <p>{{ 'CONFIGURATIONS.BUDGET_PORTAL_I' | translate }}</p>

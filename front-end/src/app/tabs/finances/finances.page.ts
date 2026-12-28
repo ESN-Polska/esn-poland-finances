@@ -1,6 +1,7 @@
-import { AfterViewInit, Component, ElementRef, OnInit, OnDestroy, ViewChild, inject } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { IonContent } from '@ionic/angular';
+import { IonContent, IonPopover } from '@ionic/angular';
+import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancesStateService } from '../../services/finances-state.service';
 import { FinancesService } from '../../services/finances.service';
@@ -22,15 +23,29 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
   private route = inject(ActivatedRoute);
   private router = inject(Router);
   private hostElRef = inject(ElementRef<HTMLElement>);
+  private translate = inject(TranslateService);
+  private cdr = inject(ChangeDetectorRef);
+  private ngZone = inject(NgZone);
   public app = inject(AppService);
 
   @ViewChild(IonContent) private content?: IonContent;
+  @ViewChild('subtabsNavWrapper') private subtabsNavWrapperRef?: ElementRef<HTMLElement>;
+  @ViewChild('measureTabsBar') private measureTabsBarRef?: ElementRef<HTMLElement>;
+  @ViewChild('measureMoreBtn') private measureMoreBtnRef?: ElementRef<HTMLElement>;
+  @ViewChild('moreTabsPopover') private moreTabsPopoverRef?: IonPopover;
+
+  visibleDesktopSubtabs: FinancesPageSection[] = [];
+  overflowDesktopSubtabs: FinancesPageSection[] = [];
+  private tabsResizeObserver?: ResizeObserver;
+  private tabsMeasureFrameId?: number;
+  private lastMeasuredTabsKey = '';
 
   activeYear: number = new Date().getFullYear();
   activeSubtab: string = 'SUMMARY';
   availableYears: number[] = [];
   closedYearStatements: ClosedYearAttachment[] = [];
   closedYearResolutions: ClosedYearAttachment[] = [];
+  closedYearAuditArchives: ClosedYearAttachment[] = [];
   private readonly visitedSubtabs = new Set<string>();
 
   private scrollEl: HTMLElement | null = null;
@@ -67,6 +82,12 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
       this.app.user$.subscribe((user) => {
         if (!user) return;
         this.ensureAccessibleSubtabOrRedirect();
+        this.scheduleDesktopTabsMeasure();
+      })
+    );
+    this.subs.push(
+      this.translate.onLangChange.subscribe(() => {
+        this.scheduleDesktopTabsMeasure();
       })
     );
     this.subs.push(
@@ -86,6 +107,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     this.subs.push(
       this.stateService.isArchived$.subscribe(() => {
         void this.loadClosedYearAttachments(this.activeYear);
+        this.scheduleDesktopTabsMeasure();
       })
     );
     this.subs.push(
@@ -106,6 +128,7 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
         }
 
         this.syncBrowserTitle();
+        this.scheduleDesktopTabsMeasure();
 
         const qp = this.route.snapshot.queryParams;
         const hasInitialDeepLink = initialMount && Boolean(qp['code'] || qp['targetId']);
@@ -200,6 +223,8 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
 
   async ngAfterViewInit(): Promise<void> {
     await this.ensureScrollElement();
+    this.initDesktopTabsObserver();
+    this.scheduleDesktopTabsMeasure();
   }
 
   ngOnDestroy(): void {
@@ -207,6 +232,12 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     this.app.clearPageTitleContext('FINANCES');
     this.persistCurrentScrollState(this.activeYear, this.activeSubtab);
     this.cancelScheduledRestoreFrames();
+    if (this.tabsMeasureFrameId !== undefined) {
+      cancelAnimationFrame(this.tabsMeasureFrameId);
+      this.tabsMeasureFrameId = undefined;
+    }
+    this.tabsResizeObserver?.disconnect();
+    this.tabsResizeObserver = undefined;
     if (this.scrollEl && this.scrollElListenersAttached) {
       this.scrollEl.removeEventListener('wheel', this.onGestureScroll);
       this.scrollEl.removeEventListener('touchmove', this.onGestureScroll);
@@ -410,20 +441,130 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
     if (!this.stateService.isArchived || this.configuredSubtabs.length === 0) {
       this.closedYearStatements = [];
       this.closedYearResolutions = [];
+      this.closedYearAuditArchives = [];
       return;
     }
     try {
       const res = await this.financesService.getClosedYearAttachments(year);
       this.closedYearStatements = res?.financialStatementAttachments || [];
       this.closedYearResolutions = res?.resolutionAttachments || [];
+      this.closedYearAuditArchives = res?.auditArchiveAttachments || [];
     } catch {
       this.closedYearStatements = [];
       this.closedYearResolutions = [];
+      this.closedYearAuditArchives = [];
     }
   }
 
   onSubtabChange(subtab: string): void {
     this.stateService.setSubtab(subtab);
+  }
+
+  get isOverflowTabActive(): boolean {
+    return this.overflowDesktopSubtabs.includes(this.activeSubtab as FinancesPageSection);
+  }
+
+  openMoreTabsPopover(ev: Event): void {
+    ev.stopPropagation();
+    const anchorTarget = (ev.currentTarget as HTMLElement | null) || ev.target;
+    const anchorEvent = { target: anchorTarget } as unknown as MouseEvent;
+    void this.moreTabsPopoverRef?.present(anchorEvent);
+  }
+
+  selectOverflowTab(tab: string): void {
+    void this.moreTabsPopoverRef?.dismiss();
+    this.onSubtabChange(tab);
+  }
+
+  private initDesktopTabsObserver(): void {
+    const wrapper = this.subtabsNavWrapperRef?.nativeElement;
+    if (!wrapper || typeof ResizeObserver === 'undefined') return;
+    this.tabsResizeObserver?.disconnect();
+    this.tabsResizeObserver = new ResizeObserver(() => {
+      this.scheduleDesktopTabsMeasure();
+    });
+    this.tabsResizeObserver.observe(wrapper);
+  }
+
+  private scheduleDesktopTabsMeasure(): void {
+    const tabs = this.configuredSubtabs;
+    if (this.visibleDesktopSubtabs.length === 0 && this.overflowDesktopSubtabs.length === 0 && tabs.length > 0) {
+      this.visibleDesktopSubtabs = [...tabs];
+    }
+    if (this.tabsMeasureFrameId !== undefined) {
+      cancelAnimationFrame(this.tabsMeasureFrameId);
+    }
+    this.tabsMeasureFrameId = requestAnimationFrame(() => {
+      this.tabsMeasureFrameId = undefined;
+      this.recalculateDesktopTabsOverflow();
+    });
+  }
+
+  private recalculateDesktopTabsOverflow(): void {
+    const tabs = this.configuredSubtabs;
+    const wrapper = this.subtabsNavWrapperRef?.nativeElement;
+    const measureBar = this.measureTabsBarRef?.nativeElement;
+    const measureMore = this.measureMoreBtnRef?.nativeElement;
+
+    if (!wrapper || !measureBar || tabs.length === 0) {
+      this.visibleDesktopSubtabs = [...tabs];
+      this.overflowDesktopSubtabs = [];
+      this.lastMeasuredTabsKey = '';
+      return;
+    }
+
+    const availableWidth = wrapper.clientWidth;
+    if (availableWidth <= 0) {
+      this.visibleDesktopSubtabs = [...tabs];
+      this.overflowDesktopSubtabs = [];
+      this.lastMeasuredTabsKey = '';
+      return;
+    }
+
+    const tabButtons = Array.from(
+      measureBar.querySelectorAll<HTMLElement>('.desktopSubtabBtn:not(.moreBtn)')
+    );
+    if (tabButtons.length !== tabs.length) {
+      this.visibleDesktopSubtabs = [...tabs];
+      this.overflowDesktopSubtabs = [];
+      this.lastMeasuredTabsKey = '';
+      return;
+    }
+
+    const gapPx = 4;
+    const widths = tabButtons.map((el) => el.getBoundingClientRect().width);
+    const totalAllWidth = widths.reduce((sum, w) => sum + w, 0) + Math.max(0, widths.length - 1) * gapPx;
+
+    let visibleCount = tabs.length;
+    if (totalAllWidth > availableWidth - 2) {
+      const moreBtnWidth = (measureMore?.getBoundingClientRect().width || 82) + gapPx + 4;
+      const budget = Math.max(0, availableWidth - moreBtnWidth);
+      let used = 0;
+      let count = 0;
+      for (const w of widths) {
+        const nextUsed = count === 0 ? w : used + gapPx + w;
+        if (nextUsed <= budget) {
+          used = nextUsed;
+          count++;
+        } else {
+          break;
+        }
+      }
+      visibleCount = Math.max(1, Math.min(count, tabs.length - 1));
+    }
+
+    const nextVisible = tabs.slice(0, visibleCount);
+    const nextOverflow = tabs.slice(visibleCount);
+    const langKey = this.translate.currentLang || '';
+    const nextKey = `${langKey}|${nextVisible.join(',')}|${nextOverflow.join(',')}`;
+    if (nextKey !== this.lastMeasuredTabsKey) {
+      this.ngZone.run(() => {
+        this.lastMeasuredTabsKey = nextKey;
+        this.visibleDesktopSubtabs = nextVisible;
+        this.overflowDesktopSubtabs = nextOverflow;
+        this.cdr.detectChanges();
+      });
+    }
   }
 
   get configuredSubtabs(): FinancesPageSection[] {
@@ -436,5 +577,16 @@ export class FinancesPage implements OnInit, AfterViewInit, OnDestroy {
 
   canAccessSubtab(subtab: FinancesPageSection): boolean {
     return this.stateService.canAccessSubtab(subtab);
+  }
+
+  getSubtabLabelKey(subtab: FinancesPageSection | string): string {
+    if (
+      String(subtab || '').toUpperCase() === 'TRANSACTIONS' &&
+      this.stateService.canAccessCashDesk &&
+      !this.stateService.canAccessBankTransactions
+    ) {
+      return 'FINANCES.PAGE_SECTIONS.CASH_DESK';
+    }
+    return `FINANCES.PAGE_SECTIONS.${subtab}`;
   }
 }

@@ -1,12 +1,14 @@
-import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS } from '@models/configurations.model';
+import { CsvExportSettings, DEFAULT_CSV_EXPORT_SETTINGS, ExportPdfFooterMode } from '@models/configurations.model';
 import { formatFinanceAmount } from '../../../utils/number-utils';
 import {
   ESN_PDF_PAGE_MARGIN,
+  ExportOrganisationName,
   buildPagedFooterMarginCss,
   buildPrintToolbarHtml,
   buildScreenFooterBarCss,
   downloadCsvFile,
   openPrintablePdf,
+  resolveDocumentExportOrganisationLabel,
   resolveExportAssetUrl
 } from '../subtabs/budget/budget-export.util';
 import { POPPINS_EMBED_FONT_FACE_CSS, POPPINS_EXPORT_FONT_FAMILY } from './poppins-font-embed.util';
@@ -52,6 +54,11 @@ export interface FinancesTableExportOptions<T> {
   numberFormatMode?: 'STANDARD' | 'ACCOUNTING';
   numberLocale?: 'pl' | 'en';
   logoUrl?: string;
+  budgetOrgName?: ExportOrganisationName | null;
+  appOrgName?: ExportOrganisationName | null;
+  exportOrgNip?: string | null;
+  footerOrgName?: ExportOrganisationName | null;
+  footerMode?: ExportPdfFooterMode;
   landscape?: boolean;
 }
 
@@ -185,15 +192,18 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
     ? document.baseURI
     : (typeof window !== 'undefined' && window.location?.origin ? `${window.location.origin}/` : '');
   const resolvedLogoUrl = resolveExportAssetUrl(options.logoUrl);
+  const resolvedSubtitle =
+    (options.subtitle || '').trim() ||
+    resolveDocumentExportOrganisationLabel(isEn ? 'en' : 'pl', options.appOrgName, options.exportOrgNip);
 
   const filtersHtml = activeFilters.length
-    ? `<div class="filters-bar">
-        <span class="filters-title">${isEn ? 'Active filters:' : 'Aktywne filtry:'}</span>
+    ? `<div class="filters-bar${kpis.length ? '' : ' filters-only'}">
+        <span class="filters-title">${isEn ? 'Filters:' : 'Filtry:'}</span>
         ${activeFilters
           .map((f) => `<span class="filter-chip"><strong>${escapeHtml(f.label)}:</strong> ${escapeHtml(f.value)}</span>`)
           .join('')}
       </div>`
-    : `<div class="filters-bar muted">${isEn ? 'Filters: None (all records in view)' : 'Filtry: Brak (wszystkie rekordy w widoku)'}</div>`;
+    : '';
 
   const kpisHtml = kpis.length
     ? `<div class="kpis-grid">
@@ -207,6 +217,11 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
           .join('')}
       </div>`
     : '';
+
+  const overviewHtml =
+    kpisHtml || filtersHtml
+      ? `<div class="report-overview-bar">${kpisHtml}${filtersHtml}</div>`
+      : '';
 
   const theadHtml = `<tr>${options.columns
     .map((c) => {
@@ -284,7 +299,7 @@ export function exportFinancesTableToPdf<T>(options: FinancesTableExportOptions<
 ${POPPINS_EMBED_FONT_FACE_CSS}
     @page {
       size: ${orientationCss};
-      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(options.title, isEn ? 'en' : 'pl')}
+      margin: ${ESN_PDF_PAGE_MARGIN};${buildPagedFooterMarginCss(options.title, isEn ? 'en' : 'pl', options.footerMode)}
     }
     * {
       box-sizing: border-box;
@@ -307,7 +322,7 @@ ${POPPINS_EMBED_FONT_FACE_CSS}
       gap: 16px;
       border-bottom: 1.5px solid #262626;
       padding-bottom: 12px;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
     }
     .header-titles h1 {
       margin: 0 0 4px 0;
@@ -316,12 +331,13 @@ ${POPPINS_EMBED_FONT_FACE_CSS}
       color: #1a1a1a;
     }
     .header-titles .subtitle {
-      font-size: 11px;
-      color: #525252;
+      font-size: 11.5px;
+      font-weight: 500;
+      color: #262626;
     }
     .header-titles .subtitle-meta {
       font-size: 10px;
-      color: #525252;
+      color: #737373;
       margin-top: 2px;
     }
     .header-logo {
@@ -335,21 +351,39 @@ ${POPPINS_EMBED_FONT_FACE_CSS}
       object-fit: contain;
       display: block;
     }
+    .report-overview-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 8px 24px;
+      margin-bottom: 12px;
+      page-break-inside: avoid;
+      break-inside: avoid;
+    }
     .filters-bar {
       display: flex;
       flex-wrap: wrap;
-      align-items: baseline;
-      gap: 4px 12px;
-      padding: 6px 0;
-      border-top: 1px solid #d9d9d9;
-      border-bottom: 1px solid #d9d9d9;
-      margin-bottom: 12px;
+      align-items: center;
+      justify-content: flex-end;
+      margin-left: auto;
+      gap: 4px 8px;
       font-size: 9.5px;
+      color: #525252;
+    }
+    .filters-bar.filters-only {
+      justify-content: flex-start;
+      margin-left: 0;
+    }
+    .filters-title {
+      font-weight: 600;
       color: #262626;
     }
-    .filters-bar.muted { color: #737373; }
-    .filters-title { font-weight: 600; color: #262626; }
     .filter-chip {
+      background: #f5f5f5;
+      border: 1px solid #e5e5e5;
+      border-radius: 3px;
+      padding: 1.5px 6px;
       color: #525252;
     }
     .filter-chip strong {
@@ -359,27 +393,27 @@ ${POPPINS_EMBED_FONT_FACE_CSS}
     .kpis-grid {
       display: flex;
       flex-wrap: wrap;
-      gap: 0;
-      border: 1px solid #d9d9d9;
-      background: #fafafa;
-      margin-bottom: 14px;
-      page-break-inside: avoid;
-      break-inside: avoid;
+      align-items: stretch;
+      gap: 8px 0;
     }
     .kpi-card {
-      padding: 8px 14px;
-      min-width: 120px;
-      border-right: 1px solid #e5e5e5;
+      padding: 0 16px;
+      min-width: 110px;
+      border-right: 1px solid #e2e2e2;
+    }
+    .kpi-card:first-child {
+      padding-left: 0;
     }
     .kpi-card:last-child {
+      padding-right: 0;
       border-right: none;
     }
     .kpi-lbl {
-      font-size: 9px;
+      font-size: 8.5px;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
       font-weight: 600;
-      color: #525252;
+      color: #737373;
       margin-bottom: 2px;
     }
     .kpi-val {
@@ -455,7 +489,7 @@ ${buildScreenFooterBarCss()}
   <div class="header-row">
     <div class="header-titles">
       <h1>${escapeHtml(options.title)}</h1>
-      ${options.subtitle ? `<div class="subtitle">${escapeHtml(options.subtitle)}</div>` : ''}
+      ${resolvedSubtitle ? `<div class="subtitle">${escapeHtml(resolvedSubtitle)}</div>` : ''}
       <div class="subtitle-meta">${metaLine}</div>
     </div>
     ${resolvedLogoUrl ? `
@@ -464,8 +498,7 @@ ${buildScreenFooterBarCss()}
     </div>` : ''}
   </div>
 
-  ${filtersHtml}
-  ${kpisHtml}
+  ${overviewHtml}
 
   <table>
     <thead>${theadHtml}</thead>
@@ -473,7 +506,7 @@ ${buildScreenFooterBarCss()}
   </table>
 
   <div class="rainbow-footer"></div>
-${buildPrintToolbarHtml(isEn ? 'en' : 'pl')}
+${buildPrintToolbarHtml(isEn ? 'en' : 'pl', options.title, options.footerOrgName, options.footerMode)}
 </body>
 </html>`;
 

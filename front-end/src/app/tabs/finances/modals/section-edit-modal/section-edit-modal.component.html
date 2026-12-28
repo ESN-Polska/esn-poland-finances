@@ -59,9 +59,12 @@
             type="text"
             class="stdInput"
             [(ngModel)]="sectionCode"
-            [disabled]="!canEdit"
+            [disabled]="!isSectionCodeEditable"
             [placeholder]="'FINANCES.SECTIONS.FIELD_CODE_PH' | translate"
           />
+          <p class="fieldHint" *ngIf="isOriginYearClosed">
+            {{ 'FINANCES.SECTIONS.CODE_LOCKED_CLOSED_ORIGIN' | translate:{ year: sectionOriginYear } }}
+          </p>
           <p
             class="fieldHint"
             *ngIf="!isNew && sectionCode.trim() && section?.sectionCode && sectionCode.trim() !== section?.sectionCode"
@@ -102,8 +105,11 @@
             step="0.01"
             class="stdInput"
             [(ngModel)]="startingBalance"
-            [disabled]="!canEdit"
+            [disabled]="!isStartingBalanceEditable"
           />
+          <p class="fieldHint" *ngIf="isLaterYearView">
+            {{ 'FINANCES.SECTIONS.STARTING_BALANCE_AUTO_CHAINED_HINT' | translate:{ prevYear: year - 1, originYear: sectionOriginYear } }}
+          </p>
         </div>
       </div>
     </div>

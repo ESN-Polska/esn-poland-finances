@@ -19,6 +19,7 @@ import {
 } from '@models/accounting-document.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { AdvanceRecord, DelegationRecord } from '@models/subledgers.model';
+import { GrantCostAllocation } from '@models/grant-execution.util';
 import { DocumentInboxDraftFields, DocumentInboxItem } from '@models/document-inbox.model';
 import { matchesSearch, normalizeSearchText } from '@models/search.util';
 import {
@@ -74,11 +75,12 @@ const OCR_FIELD_META: Record<OcrFieldKey, { labelKey: string; kind: OcrTargetFie
   newChargeAmount: { labelKey: 'COMMON.AMOUNT', kind: 'amount' }
 };
 import { FinancesService } from '../../../../services/finances.service';
-import { computeAvailableYears } from '../../../../services/finances-state.service';
+import { computeAvailableYears, FinancesStateService } from '../../../../services/finances-state.service';
 import { FinancesNavigationService } from '../../../../services/finances-navigation.service';
 import { AppService } from '../../../../app.service';
 import { MediaService } from '../../../../common/media.service';
 import { TransactionPickerModalComponent } from '../transaction-picker-modal/transaction-picker-modal.component';
+import { CashEntryModalComponent } from '../cash-entry-modal/cash-entry-modal.component';
 import { CompensationModalComponent } from '../compensation-modal/compensation-modal.component';
 import { openDocumentScannerModal } from '../document-scanner-modal/document-scanner.helper';
 import { fetchNbpRateBeforeDate } from '../../utils/nbp-currency.util';
@@ -116,6 +118,7 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
   private toastCtrl = inject(ToastController);
   private loadingCtrl = inject(LoadingController);
   private financesService = inject(FinancesService);
+  public stateService = inject(FinancesStateService);
   private inboxQueueService = inject(DocumentInboxQueueService);
   private navService = inject(FinancesNavigationService);
   public app = inject(AppService);
@@ -213,6 +216,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
 
   public linkedTransactions: DocumentLinkedTransaction[] = [];
   public codeAllocations: Partial<DocumentCodeAllocation>[] = [];
+  public grantAllocations: GrantCostAllocation[] = [];
+  public grantEurExchangeRate?: number;
+  public grantEurExchangeDate?: string;
+  public manualGrantEurExchangeRate: boolean = false;
 
   public ksefInvoiceType: string = '';
   public ksefCorrectedInvoiceNumbers: string[] = [];
@@ -504,6 +511,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.notes = this.document.notes || '';
       this.workingNotes = this.document.workingNotes || '';
       this.attachments = (this.document.attachments || []).map((att) => ({ ...att }));
+      this.grantAllocations = (this.document.grantAllocations || []).map((ga) => ({ ...ga }));
+      this.grantEurExchangeRate = this.document.grantEurExchangeRate;
+      this.grantEurExchangeDate = this.document.grantEurExchangeDate;
+      this.manualGrantEurExchangeRate = Boolean(this.document.manualGrantEurExchangeRate);
       this.lastSyncedSingleAllocAmount = this.targetAllocationTotal;
     } else {
       this.isNew = true;
@@ -552,6 +563,10 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
       this.codeAllocations = [
         { code: '', allocatedGrossAmount: 0, allocatedNetAmount: 0 }
       ];
+      this.grantAllocations = [];
+      this.grantEurExchangeRate = undefined;
+      this.grantEurExchangeDate = undefined;
+      this.manualGrantEurExchangeRate = false;
       this.lastSyncedSingleAllocAmount = 0;
       this.applyDefaultEntityForDocType(this.docType);
     }
@@ -605,6 +620,13 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
           gross: Number(a.allocatedGrossAmount) || 0,
           net: Number(a.allocatedNetAmount) || 0
         })),
+      grantAllocations: this.grantAllocations.map((ga) => ({
+        grantId: ga.grantId,
+        grantBudgetItemId: ga.grantBudgetItemId,
+        fg: Number(ga.docFromGrantAmount) || 0,
+        own: Number(ga.docOwnFundsAmount) || 0
+      })),
+      grantEurExchangeRate: this.grantEurExchangeRate || null,
       attachments: this.attachments.map((att) => att.fileId || att.s3Key || att.fileName),
       notes: this.notes.trim(),
       workingNotes: this.workingNotes.trim(),
@@ -1873,6 +1895,64 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
     return sliced;
   }
 
+  public get canCreateCashPaymentForDoc(): boolean {
+    return Boolean(
+      this.canEdit &&
+        !this.isNew &&
+        this.document?.id &&
+        this.stateService.canEditCashDesk &&
+        (this.currency || 'PLN').toUpperCase() === 'PLN' &&
+        !this.isFullySettledByCompensation
+    );
+  }
+
+  public async openCashPaymentModal(): Promise<void> {
+    if (!this.canCreateCashPaymentForDoc || !this.document?.id) return;
+    const isNegativeDoc = (this.grossAmount || 0) < -0.005;
+    const direction =
+      this.docType === 'REVENUE'
+        ? isNegativeDoc
+          ? 'OUTFLOW'
+          : 'INFLOW'
+        : isNegativeDoc
+        ? 'INFLOW'
+        : 'OUTFLOW';
+    const remaining = Math.max(0.01, Math.round((Number(this.remainingBankPayableAmount) || Math.abs(this.grossAmount) || 0) * 100) / 100);
+    const partyLabel = (this.docType === 'REVENUE' ? (this.issuedTo || this.issuedBy) : this.issuedBy).trim();
+    const docYear = Number(this.year || this.document.year || new Date().getFullYear());
+
+    const modal = await this.modalCtrl.create({
+      component: CashEntryModalComponent,
+      componentProps: {
+        year: docYear,
+        canEdit: this.stateService.canEditCashDesk,
+        canExport: this.stateService.canExportCashDesk,
+        prefillDirection: direction,
+        prefillAmount: remaining,
+        prefillDate: (this.issuedOn || '').substring(0, 10) || undefined,
+        prefillPartyName: partyLabel,
+        prefillTransferTitle: this.invoiceNumber.trim() || partyLabel,
+        prefillSettlement: {
+          settlementId: `stl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          targetType: 'DOCUMENT',
+          targetId: this.document.id,
+          targetLabel: this.invoiceNumber.trim() || this.document.id,
+          allocatedAmount: remaining,
+          targetAllocatedAmount: remaining,
+          targetCurrency: 'PLN'
+        }
+      },
+      cssClass: 'modal-large'
+    });
+    await modal.present();
+    const { data, role } = await modal.onWillDismiss();
+    if (role === 'saved' && data?.savedTransaction) {
+      this.hasExternalChanges = true;
+      this.addLinkedTransactionRecord(data.savedTransaction);
+      this.availableTransactions = await this.financesService.getTransactions(docYear, { forceRefresh: true }).catch(() => this.availableTransactions);
+    }
+  }
+
   public async openTransactionPickerModal(): Promise<void> {
     if (!this.canEdit) return;
     if (this.prerequisitesPromise) {
@@ -2906,6 +2986,11 @@ export class DocumentEditModalComponent implements OnInit, OnChanges, OnDestroy,
           description: a.description
         };
       });
+
+    docData.grantAllocations = this.docType === 'REVENUE' ? [] : this.grantAllocations;
+    docData.grantEurExchangeRate = this.docType !== 'REVENUE' ? this.grantEurExchangeRate : undefined;
+    docData.grantEurExchangeDate = this.docType !== 'REVENUE' ? this.grantEurExchangeDate : undefined;
+    docData.manualGrantEurExchangeRate = this.docType !== 'REVENUE' ? this.manualGrantEurExchangeRate : false;
 
     docData.notes = this.notes.trim();
     docData.workingNotes = this.workingNotes.trim();

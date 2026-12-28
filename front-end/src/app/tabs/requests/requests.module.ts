@@ -9,13 +9,16 @@ import { RequestsPage } from './requests.page';
 import { RequestFormPage } from './submit/request-form.page';
 import { RequestViewPage } from './view/request-view.page';
 import { RequestReviewPage } from './review/request-review.page';
+import { MergeTicketsPdfModalComponent } from './review/merge-tickets-pdf-modal/merge-tickets-pdf-modal.component';
 import { ManageRequestsPage } from './manage/manage-requests.page';
 import { StatusCommentPipe } from './pipes/status-comment.pipe';
 import { MarkPaidModalComponent } from './markPaidModal.component';
 import { RequestStatusStepperComponent } from './components/request-status-stepper/request-status-stepper.component';
 import { PayoutsPage } from './payouts/payouts.page';
 import { BankExportModalComponent } from './payouts/bank-export-modal/bank-export-modal.component';
+import { AdvanceSettlementPage } from './advance-settlement/advance-settlement.page';
 import { AppDatePipe } from '../../pipes/app-date.pipe';
+import { FinanceNumberPipe } from '../finances/pipes/finance-number.pipe';
 
 @NgModule({
   declarations: [
@@ -23,12 +26,14 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     RequestFormPage,
     RequestViewPage,
     RequestReviewPage,
+    MergeTicketsPdfModalComponent,
     ManageRequestsPage,
     StatusCommentPipe,
     MarkPaidModalComponent,
     RequestStatusStepperComponent,
     PayoutsPage,
-    BankExportModalComponent
+    BankExportModalComponent,
+    AdvanceSettlementPage
   ],
   exports: [
     StatusCommentPipe,
@@ -40,7 +45,8 @@ import { AppDatePipe } from '../../pipes/app-date.pipe';
     IonicModule,
     TranslateModule,
     RequestsRoutingModule,
-    AppDatePipe
+    AppDatePipe,
+    FinanceNumberPipe
   ]
 })
 export class RequestsModule {}

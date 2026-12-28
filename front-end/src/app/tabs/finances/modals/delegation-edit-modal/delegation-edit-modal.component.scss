@@ -376,6 +376,268 @@
   }
 }
 
+.originSelector {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+
+  @media (max-width: 560px) {
+    grid-template-columns: 1fr;
+  }
+
+  .originRadio {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 9px 12px;
+    border: 1px solid var(--ion-color-step-200, #cbd5e1);
+    border-radius: 8px;
+    cursor: pointer;
+    background: var(--ion-color-step-50, #f8fafc);
+    transition: all 0.15s ease;
+
+    input {
+      margin-top: 3px;
+      accent-color: var(--ion-color-primary, #00aeef);
+    }
+
+    &.selected {
+      border-color: var(--ion-color-primary, #00aeef);
+      background: rgba(0, 174, 239, 0.08);
+    }
+
+    .radioContent {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+
+      strong {
+        font-size: 0.84rem;
+        color: var(--text-dark, #0f172a);
+      }
+
+      span {
+        font-size: 0.74rem;
+        color: var(--ion-color-step-500, #64748b);
+      }
+    }
+  }
+}
+
+.advancePickerBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--ion-color-step-50, #f8fafc);
+  border: 1px solid var(--ion-color-step-150, #e2e8f0);
+  border-radius: 8px;
+
+  .advanceSelectRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .advanceSelectControl {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .advanceJumpBtn {
+      flex-shrink: 0;
+      width: 36px;
+      height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      border: 1px solid rgba(0, 174, 239, 0.4);
+      background: rgba(0, 174, 239, 0.08);
+      color: var(--ion-color-primary, #00aeef);
+      cursor: pointer;
+
+      &:hover {
+        background: rgba(0, 174, 239, 0.16);
+      }
+    }
+  }
+
+  .advanceAmountRow {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+
+    .advanceAmountControls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+
+      .amtLabel {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: var(--ion-color-step-600, #475569);
+      }
+
+      .allocInput {
+        width: 120px;
+        text-align: right;
+      }
+
+      .currencyTag {
+        font-size: 0.8rem;
+        font-weight: 700;
+        color: var(--ion-color-step-600, #475569);
+      }
+
+      .fillRemBtn {
+        border: 1px solid rgba(0, 174, 239, 0.45);
+        background: rgba(0, 174, 239, 0.08);
+        color: var(--ion-color-primary, #00aeef);
+        border-radius: 6px;
+        padding: 4px 10px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+      }
+    }
+
+    .advanceSplitHint {
+      font-size: 0.75rem;
+      color: var(--ion-color-step-500, #64748b);
+    }
+  }
+
+  .fieldHint {
+    margin: 0;
+    font-size: 0.78rem;
+    color: #b45309;
+  }
+}
+
+.sourceReqControl {
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 0 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--border-color, #cbd5e1);
+  background: var(--ion-color-step-50, #f8fafc);
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, background 0.15s ease;
+
+  &.linked {
+    border-style: solid;
+    border-color: rgba(0, 174, 239, 0.35);
+    background: rgba(0, 174, 239, 0.06);
+  }
+
+  &.disabled {
+    opacity: 0.65;
+  }
+}
+
+.sourceReqBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: monospace;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ion-color-primary, #00aeef);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  ion-icon {
+    font-size: 1rem;
+    flex-shrink: 0;
+  }
+
+  &.sourceReqBadgeBtn {
+    border: none;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.sourceReqActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.sourceReqActionBtn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color, #cbd5e1);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-dark, #0f172a);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--ion-color-primary, #00aeef);
+    color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.sourceReqRemoveBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-medium, #64748b);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.1rem;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(220, 38, 38, 0.12);
+    color: #dc2626;
+  }
+}
+
+.sourceReqEmptyBtn {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-medium, #64748b);
+  font-size: 0.84rem;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--ion-color-primary, #00aeef);
+  }
+}
+
+.sourceReqNone {
+  font-size: 0.86rem;
+  color: var(--text-medium, #64748b);
+}
+
 .removeInlineBtn {
   background: transparent;
   border: none;
@@ -418,6 +680,28 @@ body.dark {
     color: #f8fafc;
   }
 
+  .sourceReqControl {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.2);
+
+    &.linked {
+      background: rgba(0, 174, 239, 0.14);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+  }
+
+  .sourceReqActionBtn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: #f8fafc;
+  }
+
+  .sourceReqEmptyBtn,
+  .sourceReqRemoveBtn,
+  .sourceReqNone {
+    color: #cbd5e1;
+  }
+
   .linkedTxCard {
     background: rgba(0, 174, 239, 0.12);
 
@@ -430,6 +714,46 @@ body.dark {
   .attachmentRow {
     background: rgba(255, 255, 255, 0.04);
     border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .originSelector .originRadio {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.14);
+
+    &.selected {
+      background: rgba(0, 174, 239, 0.16);
+      border-color: rgba(56, 189, 248, 0.6);
+    }
+
+    .radioContent {
+      strong {
+        color: #f1f5f9;
+      }
+
+      span {
+        color: #94a3b8;
+      }
+    }
+  }
+
+  .advancePickerBlock {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.14);
+
+    .advanceAmountRow {
+      .amtLabel,
+      .currencyTag {
+        color: #cbd5e1;
+      }
+
+      .advanceSplitHint {
+        color: #94a3b8;
+      }
+    }
+
+    .fieldHint {
+      color: #fbbf24;
+    }
   }
 
   .readOnlyInfoBadge {

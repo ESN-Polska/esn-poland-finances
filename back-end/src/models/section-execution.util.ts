@@ -11,9 +11,12 @@ import {
   DelegationRecord,
   InternalTransfer,
   SectionPendingIssuedDocSummary,
+  SectionProfileRecord,
   SectionSubAccount,
   computeSectionOverdueSummary,
-  getDelegationCostsAmount
+  getDelegationCostsAmount,
+  getSectionOriginYear,
+  isSectionVisibleInYear
 } from './subledgers.model';
 
 export interface LinkedTransactionSummary {
@@ -410,4 +413,73 @@ export function applySectionExecutionForYear(
   }
 
   return { computedSections, nextPrevSaldoMap };
+}
+
+/**
+ * Projects a multi-year list of `SectionSubAccount` definitions onto `targetYear`.
+ * Preserves legacy per-year DB rows when present for `targetYear` and otherwise projects
+ * the latest active/matching section definition from earlier years (`originYear <= targetYear`)
+ * subject to `isSectionVisibleInYear()`.
+ */
+export function projectSectionsForYear(
+  rawSections: SectionSubAccount[],
+  targetYear: number,
+  profileMap?: Map<string, SectionProfileRecord>
+): SectionSubAccount[] {
+  const byCode = new Map<string, SectionSubAccount[]>();
+  for (const raw of rawSections || []) {
+    const sec = raw instanceof SectionSubAccount ? raw : new SectionSubAccount(raw);
+    const codeLower = (sec.sectionCode || '').trim().toLowerCase();
+    if (!codeLower) continue;
+    const list = byCode.get(codeLower) || [];
+    list.push(sec);
+    byCode.set(codeLower, list);
+  }
+
+  const projected: SectionSubAccount[] = [];
+  for (const [codeLower, items] of byCode.entries()) {
+    // Prefer an explicit record persisted specifically for `targetYear`; otherwise take the latest <= targetYear
+    const sorted = [...items].sort((a, b) => {
+      const yrDiff = Number(a.year || 0) - Number(b.year || 0);
+      if (yrDiff !== 0) return yrDiff;
+      return String((a as any).updatedAt || '').localeCompare(String((b as any).updatedAt || ''));
+    });
+
+    const exact = sorted.filter((s) => Number(s.year) === targetYear);
+    let chosen: SectionSubAccount | undefined = exact.length > 0 ? exact[exact.length - 1] : undefined;
+
+    if (!chosen) {
+      const candidates = sorted.filter((s) => getSectionOriginYear(s) <= targetYear);
+      const latestCandidate = candidates.length > 0 ? candidates[candidates.length - 1] : undefined;
+      if (latestCandidate && isSectionVisibleInYear(latestCandidate, targetYear)) {
+        chosen = new SectionSubAccount({
+          ...JSON.parse(JSON.stringify(latestCandidate)),
+          originYear: getSectionOriginYear(latestCandidate),
+          year: targetYear
+        });
+      }
+    } else if (!isSectionVisibleInYear(chosen, targetYear)) {
+      chosen = undefined;
+    }
+
+    if (!chosen) continue;
+
+    if (chosen.originYear === undefined) {
+      chosen.originYear = getSectionOriginYear(chosen);
+    }
+
+    const profile = profileMap?.get(codeLower);
+    if (profile) {
+      if (profile.esnAccountsSectionCode) chosen.esnAccountsSectionCode = profile.esnAccountsSectionCode;
+      if (profile.sectionNips?.length) chosen.sectionNips = [...profile.sectionNips];
+      if (profile.universityName) chosen.universityName = profile.universityName;
+      if (profile.universityNips?.length) chosen.universityNips = [...profile.universityNips];
+      if (profile.sectionName) chosen.sectionName = profile.sectionName;
+    }
+
+    projected.push(chosen);
+  }
+
+  projected.sort((a, b) => (a.sectionName || a.sectionCode || '').localeCompare(b.sectionName || b.sectionCode || '', 'pl'));
+  return projected;
 }

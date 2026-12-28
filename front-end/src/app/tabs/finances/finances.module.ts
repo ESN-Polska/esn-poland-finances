@@ -31,11 +31,17 @@ import { TransferEditModalComponent } from './modals/transfer-edit-modal/transfe
 import { SubBudgetEditModalComponent } from './modals/sub-budget-edit-modal/sub-budget-edit-modal.component';
 import { SubBudgetFolderModalComponent } from './modals/sub-budget-folder-modal/sub-budget-folder-modal.component';
 import { DepositEditModalComponent } from './modals/deposit-edit-modal/deposit-edit-modal.component';
+import { GrantEditModalComponent } from './modals/grant-edit-modal/grant-edit-modal.component';
+import { GrantCostPickerModalComponent } from './modals/grant-cost-picker-modal/grant-cost-picker-modal.component';
 import { DelegationEditModalComponent } from './modals/delegation-edit-modal/delegation-edit-modal.component';
 import { AdvanceEditModalComponent } from './modals/advance-edit-modal/advance-edit-modal.component';
+import { AdvanceSettlementReviewModalComponent } from './modals/advance-settlement-review-modal/advance-settlement-review-modal.component';
 import { CompensationModalComponent } from './modals/compensation-modal/compensation-modal.component';
 import { BudgetLinkedItemsModalComponent } from './modals/budget-linked-items-modal/budget-linked-items-modal.component';
 import { BudgetLineDetailsModalComponent } from './modals/budget-line-details-modal/budget-line-details-modal.component';
+import { PriorYearOpenItemsModalComponent } from './modals/prior-year-open-items-modal/prior-year-open-items-modal.component';
+import { CashEntryModalComponent } from './modals/cash-entry-modal/cash-entry-modal.component';
+import { CashReportModalComponent } from './modals/cash-report-modal/cash-report-modal.component';
 
 // Subtabs
 import { SummarySubtabComponent } from './subtabs/summary/summary-subtab.component';
@@ -46,6 +52,7 @@ import { FiscalSubtabComponent } from './subtabs/fiscal/fiscal-subtab.component'
 import { TransactionsSubtabComponent } from './subtabs/transactions/transactions-subtab.component';
 import { SectionsSubtabComponent } from './subtabs/sections/sections-subtab.component';
 import { SubBudgetsSubtabComponent } from './subtabs/sub-budgets/sub-budgets-subtab.component';
+import { GrantsSubtabComponent } from './subtabs/grants/grants-subtab.component';
 import { AdvancesSubtabComponent } from './subtabs/advances/advances-subtab.component';
 import { DelegationsSubtabComponent } from './subtabs/delegations/delegations-subtab.component';
 import { TransfersSubtabComponent } from './subtabs/transfers/transfers-subtab.component';
@@ -54,6 +61,7 @@ import { DepositsSubtabComponent } from './subtabs/deposits/deposits-subtab.comp
 // Components
 import { CodeSelectComponent } from './components/code-select/code-select.component';
 import { AdvanceSelectComponent } from './components/advance-select/advance-select.component';
+import { GrantAllocationsSectionComponent } from './components/grant-allocations-section/grant-allocations-section.component';
 import { BudgetChartsComponent } from './components/budget-charts/budget-charts.component';
 import { TablePaginationComponent } from './components/table-pagination/table-pagination.component';
 import { DocumentAttachmentPreviewComponent } from './components/document-attachment-preview/document-attachment-preview.component';
@@ -90,11 +98,17 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     SubBudgetEditModalComponent,
     SubBudgetFolderModalComponent,
     DepositEditModalComponent,
+    GrantEditModalComponent,
+    GrantCostPickerModalComponent,
     DelegationEditModalComponent,
     AdvanceEditModalComponent,
+    AdvanceSettlementReviewModalComponent,
     CompensationModalComponent,
     BudgetLinkedItemsModalComponent,
     BudgetLineDetailsModalComponent,
+    PriorYearOpenItemsModalComponent,
+    CashEntryModalComponent,
+    CashReportModalComponent,
     SummarySubtabComponent,
     BudgetSubtabComponent,
     CodeLinksSubtabComponent,
@@ -103,12 +117,14 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
     TransactionsSubtabComponent,
     SectionsSubtabComponent,
     SubBudgetsSubtabComponent,
+    GrantsSubtabComponent,
     AdvancesSubtabComponent,
     DelegationsSubtabComponent,
     TransfersSubtabComponent,
     DepositsSubtabComponent,
     CodeSelectComponent,
     AdvanceSelectComponent,
+    GrantAllocationsSectionComponent,
     BudgetChartsComponent,
     TablePaginationComponent,
     DocumentAttachmentPreviewComponent,
@@ -119,6 +135,7 @@ import { ProtectedAttachmentDirective } from '../../common/protected-attachment.
   exports: [
     CodeSelectComponent,
     AdvanceSelectComponent,
+    GrantAllocationsSectionComponent,
     BudgetChartsComponent,
     TablePaginationComponent,
     FinanceNumberPipe,

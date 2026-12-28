@@ -1,0 +1,347 @@
+<ion-header>
+  <ion-toolbar color="primary">
+    <ion-buttons slot="start" *ngIf="step === 'CONFIGURE' && !directEditMode">
+      <ion-button (click)="backToList()">
+        <ion-icon slot="icon-only" name="arrow-back-outline"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+    <ion-title>{{ 'FINANCES.GRANTS.LINK_COST_TITLE' | translate }}</ion-title>
+    <ion-buttons slot="end">
+      <ion-button (click)="dismiss()">
+        <ion-icon slot="icon-only" name="close"></ion-icon>
+      </ion-button>
+    </ion-buttons>
+  </ion-toolbar>
+</ion-header>
+
+<ion-content class="pickerModalContent">
+  <div class="pickerContainer">
+    <!-- Context Banner -->
+    <div class="docContextBanner">
+      <div class="contextLeft">
+        <ion-icon name="bookmarks-outline"></ion-icon>
+        <span class="contextDoc">{{ grantContextLabel }}</span>
+      </div>
+      <div class="contextRight">
+        <span class="contextLabel">{{ 'FINANCES.GRANTS.ITEM_REMAINING' | translate }}:</span>
+        <strong class="contextAmount">{{ grantRemainingPlan | financeNumber:{ currency: grantCurrency } }}</strong>
+      </div>
+    </div>
+
+    <!-- STEP 1: Searchable Cost Candidate List -->
+    <ng-container *ngIf="step === 'SELECT'">
+      <div class="controlsCard">
+        <div class="searchWrapper">
+          <ion-icon name="search-outline" class="searchIcon"></ion-icon>
+          <input
+            #searchInput
+            type="text"
+            class="searchInput"
+            [ngModel]="searchQuery"
+            (ngModelChange)="onSearchChange($event)"
+            [placeholder]="'FINANCES.GRANTS.LINK_COST_PICK_PH' | translate"
+          />
+          <button
+            *ngIf="searchQuery"
+            type="button"
+            class="clearSearchBtn"
+            (click)="clearSearch()"
+          >
+            <ion-icon name="close-circle"></ion-icon>
+          </button>
+        </div>
+
+        <div class="filterChipsRow">
+          <div class="chipsGroup">
+            <button
+              type="button"
+              class="filterChip"
+              [class.active]="kindFilter === 'ALL'"
+              (click)="setKindFilter('ALL')"
+            >
+              {{ 'COMMON.ALL' | translate }} ({{ totalCount }})
+            </button>
+            <button
+              type="button"
+              class="filterChip docKind"
+              [class.active]="kindFilter === 'DOCUMENT'"
+              (click)="setKindFilter('DOCUMENT')"
+            >
+              <ion-icon name="document-text-outline"></ion-icon>
+              {{ 'FINANCES.GRANTS.PICKER_FILTER_DOCS' | translate }} ({{ documentCount }})
+            </button>
+            <button
+              type="button"
+              class="filterChip delKind"
+              [class.active]="kindFilter === 'DELEGATION'"
+              (click)="setKindFilter('DELEGATION')"
+            >
+              <ion-icon name="airplane-outline"></ion-icon>
+              {{ 'FINANCES.GRANTS.PICKER_FILTER_DELS' | translate }} ({{ delegationCount }})
+            </button>
+            <button
+              type="button"
+              class="filterChip unlinkedOnly"
+              [class.active]="unlinkedOnly"
+              (click)="toggleUnlinkedOnly()"
+            >
+              <ion-icon name="funnel-outline"></ion-icon>
+              {{ 'FINANCES.GRANTS.PICKER_FILTER_UNLINKED' | translate }} ({{ unlinkedCount }})
+            </button>
+          </div>
+
+          <div class="chipsGroup yearGroup" *ngIf="availableYears.length > 1">
+            <button
+              *ngFor="let y of availableYears"
+              type="button"
+              class="filterChip yearChip"
+              [class.active]="activeYear === y"
+              (click)="selectYear(y)"
+            >
+              {{ y }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="tableResultsBar" *ngIf="!loading">
+        <span class="resultsCountText">
+          {{ 'COMMON.SHOWING_ITEMS_COUNT' | translate:{ current: visibleCandidates.length, total: filteredCandidates.length } }}
+        </span>
+        <button
+          *ngIf="hasActiveFilters"
+          type="button"
+          class="resetFiltersInlineBtn"
+          (click)="resetFilters()"
+        >
+          <ion-icon name="refresh-outline"></ion-icon>
+          <span>{{ 'COMMON.RESET_FILTERS' | translate }}</span>
+        </button>
+      </div>
+
+      <div class="loadingState" *ngIf="loading">
+        <ion-spinner name="crescent" color="primary"></ion-spinner>
+      </div>
+
+      <div class="txList" *ngIf="!loading && visibleCandidates.length > 0">
+        <button
+          type="button"
+          class="txCard"
+          *ngFor="let c of visibleCandidates; trackBy: trackByCandidate"
+          [class.isLinked]="c.alreadyLinkedToGrant"
+          (click)="openConfigureStep(c)"
+        >
+          <div class="txCardMain">
+            <div class="txMetaRow">
+              <span class="txDate">{{ (c.date | appDate) || '—' }}</span>
+
+              <span class="kindPill" [class.del]="c.sourceKind === 'DELEGATION'">
+                {{ (c.sourceKind === 'DELEGATION' ? 'FINANCES.GRANTS.LINK_COST_TYPE_DEL' : 'FINANCES.GRANTS.LINK_COST_TYPE_DOC') | translate }}
+              </span>
+
+              <span class="linkedPill" *ngIf="c.alreadyLinkedToGrant">
+                <ion-icon name="link-outline"></ion-icon>
+                {{ 'FINANCES.GRANTS.ALREADY_LINKED_TO_THIS_GRANT' | translate }}
+              </span>
+
+              <span class="partialOtherPill" *ngIf="c.otherGrantsUsedRatio > 0.001">
+                {{ 'FINANCES.GRANTS.PICKER_OTHER_GRANTS_PCT' | translate:{ pct: (c.otherGrantsUsedRatio * 100 | number:'1.0-0') } }}
+              </span>
+            </div>
+
+            <div class="txParty">
+              <strong>{{ c.number }}</strong>
+              <span *ngIf="c.partyOrPerson !== '—'"> • {{ c.partyOrPerson }}</span>
+            </div>
+            <div class="txTitle" *ngIf="c.secondaryText">{{ c.secondaryText }}</div>
+          </div>
+
+          <div class="txCardRight">
+            <span class="txAmount">
+              {{ c.baseAmount | financeNumber:{ currency: c.currency } }}
+            </span>
+            <span class="txAvailable" *ngIf="c.otherGrantsUsedRatio > 0.001 && c.otherGrantsUsedRatio < 0.999">
+              {{ 'FINANCES.GRANTS.PICKER_FREE_BASE' | translate }}: {{ c.remainingFreeForGrant | financeNumber:{ currency: c.currency } }}
+            </span>
+            <span class="selectHint">
+              {{ (c.alreadyLinkedToGrant ? 'COMMON.EDIT' : 'COMMON.SELECT') | translate }}
+              <ion-icon name="chevron-forward-outline"></ion-icon>
+            </span>
+          </div>
+        </button>
+
+        <div class="showMoreRow" *ngIf="visibleCandidates.length < filteredCandidates.length">
+          <ion-button fill="outline" size="small" color="primary" (click)="showMore()">
+            {{ 'COMMON.SHOW_MORE_REMAINING' | translate:{ count: (filteredCandidates.length - visibleCandidates.length) } }}
+          </ion-button>
+        </div>
+      </div>
+
+      <div class="emptyState" *ngIf="!loading && visibleCandidates.length === 0">
+        <ion-icon name="search-outline"></ion-icon>
+        <p>{{ 'FINANCES.GRANTS.PICKER_EMPTY' | translate }}</p>
+      </div>
+    </ng-container>
+
+    <!-- STEP 2: Configure Allocation Split for Selected Cost -->
+    <ng-container *ngIf="step === 'CONFIGURE' && selectedTarget as target">
+      <div class="selectedTargetCard">
+        <div class="targetCardLeft">
+          <div class="targetMeta">
+            <span class="kindPill" [class.del]="target.sourceKind === 'DELEGATION'">
+              {{ (target.sourceKind === 'DELEGATION' ? 'FINANCES.GRANTS.LINK_COST_TYPE_DEL' : 'FINANCES.GRANTS.LINK_COST_TYPE_DOC') | translate }}
+            </span>
+            <span class="txDate">{{ (target.date | appDate) || '—' }}</span>
+          </div>
+          <div class="targetTitle">
+            <strong>{{ target.number }}</strong>
+            <span *ngIf="target.partyOrPerson !== '—'"> • {{ target.partyOrPerson }}</span>
+          </div>
+          <div class="targetSub" *ngIf="target.secondaryText">{{ target.secondaryText }}</div>
+        </div>
+
+        <div class="targetCardRight">
+          <span class="miniLbl">
+            {{
+              'FINANCES.GRANTS.ALLOC_BASE_INFO'
+                | translate:{
+                    mode: ((grant.calculationMode === 'NET' ? 'FINANCES.GRANTS.BASIS_NET' : 'FINANCES.GRANTS.BASIS_GROSS') | translate),
+                    amount: (target.baseAmount | financeNumber:{ currency: target.currency })
+                  }
+            }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Twin NBP EUR/PLN rate box when grant is EUR and target is PLN -->
+      <div class="twinNbpBox" *ngIf="grantCurrency === 'EUR' && target.currency !== 'EUR'">
+        <div class="twinNbpInfo">
+          <div class="twinNbpTitleRow">
+            <span class="twinNbpTitle">{{ 'FINANCES.GRANTS.ALLOC_TWIN_NBP_TITLE' | translate }}</span>
+            <a
+              *ngIf="twinEurDate"
+              class="nbpBadgeLink"
+              [href]="'https://api.nbp.pl/api/exchangerates/rates/A/EUR/' + twinEurDate + '/'"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              NBP ({{ twinEurDate | appDate }})
+            </a>
+          </div>
+          <div class="twinNbpSub" *ngIf="target.date">
+            {{
+              (target.sourceKind === 'DELEGATION' ? 'FINANCES.GRANTS.ALLOC_TWIN_NBP_DEL_HINT' : 'FINANCES.GRANTS.ALLOC_TWIN_NBP_DOC_HINT')
+                | translate:{ baseDate: (target.date | appDate) }
+            }}
+          </div>
+        </div>
+
+        <div class="twinNbpInputWrap">
+          <span class="fxEqLabel">1 EUR =</span>
+          <input
+            type="number"
+            step="0.0001"
+            min="0.0001"
+            class="stdInput fxInput"
+            [(ngModel)]="twinEurRate"
+            (ngModelChange)="manualTwinEurRate = true"
+            placeholder="4.2500"
+          />
+          <span class="fxUnitLabel">PLN</span>
+          <button
+            type="button"
+            class="refreshNbpBtn"
+            (click)="resolveTwinNbpRate()"
+            [disabled]="loadingNbpRate"
+            [title]="'COMMON.REFRESH' | translate"
+          >
+            <ion-icon name="refresh-outline"></ion-icon>
+          </button>
+        </div>
+      </div>
+
+      <div class="splitCard">
+        <div class="splitHeaderRow">
+          <h4>{{ 'FINANCES.GRANTS.PICKER_SPLIT_HEADING' | translate }}</h4>
+          <ion-button type="button" fill="outline" size="small" color="primary" (click)="addSplitRow()">
+            <ion-icon slot="start" name="add-circle-outline"></ion-icon>
+            {{ 'FINANCES.GRANTS.PICKER_ADD_SPLIT_ROW' | translate }}
+          </ion-button>
+        </div>
+
+        <div class="splitRowsList">
+          <div class="splitRowGrid" *ngFor="let row of splitRows; let i = index">
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_SELECT_ITEM' | translate }}</label>
+              <select class="stdSelect" [(ngModel)]="row.grantBudgetItemId">
+                <option *ngFor="let bi of grantItems" [value]="bi.id">
+                  {{ bi.code ? (bi.code + ' · ' + bi.name) : bi.name }}
+                </option>
+              </select>
+            </div>
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_FROM_GRANT' | translate:{ currency: target.currency } }}</label>
+              <input
+                type="number"
+                step="0.01"
+                class="stdInput amountInput"
+                [(ngModel)]="row.docFromGrantAmount"
+              />
+            </div>
+            <div class="inputField">
+              <label class="fieldLabel">{{ 'FINANCES.GRANTS.ALLOC_OWN_FUNDS' | translate:{ currency: target.currency } }}</label>
+              <input
+                type="number"
+                step="0.01"
+                class="stdInput amountInput"
+                [(ngModel)]="row.docOwnFundsAmount"
+              />
+            </div>
+            <button
+              *ngIf="splitRows.length > 1"
+              type="button"
+              class="removeRowBtn"
+              (click)="removeSplitRow(i)"
+              [title]="'COMMON.REMOVE' | translate"
+            >
+              <ion-icon name="trash-outline"></ion-icon>
+            </button>
+          </div>
+        </div>
+
+        <div class="splitSummaryBar" [class.error]="isBaseExceeded || isCrossGrantExceeded">
+          <span>
+            {{ 'FINANCES.GRANTS.ALLOC_GRANT_CONV' | translate }}:
+            <strong>{{ splitConvertedPreview.grantFromGrantAmount | financeNumber:{ currency: grantCurrency } }}</strong>
+            + {{ splitConvertedPreview.grantOwnFundsAmount | financeNumber:{ currency: grantCurrency } }}
+          </span>
+          <span *ngIf="isBaseExceeded" class="errorMsg">
+            {{ 'FINANCES.GRANTS.PICKER_ERR_BASE_EXCEEDED' | translate }}
+          </span>
+          <span *ngIf="!isBaseExceeded && isCrossGrantExceeded" class="errorMsg">
+            {{ 'FINANCES.GRANTS.PICKER_ERR_CROSS_EXCEEDED' | translate }}
+          </span>
+        </div>
+      </div>
+    </ng-container>
+  </div>
+</ion-content>
+
+<ion-footer *ngIf="step === 'CONFIGURE'">
+  <ion-toolbar>
+    <div class="modalFooterActions">
+      <ion-button fill="clear" color="medium" (click)="directEditMode ? dismiss() : backToList()">
+        {{ (directEditMode ? 'COMMON.CANCEL' : 'COMMON.BACK') | translate }}
+      </ion-button>
+      <ion-button
+        fill="solid"
+        color="primary"
+        [disabled]="!canSaveAssignment || saving"
+        (click)="saveAssignment()"
+      >
+        <ion-icon slot="start" name="checkmark-outline"></ion-icon>
+        {{ 'COMMON.SAVE' | translate }}
+      </ion-button>
+    </div>
+  </ion-toolbar>
+</ion-footer>

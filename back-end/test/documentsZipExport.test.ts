@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { DocumentRecord } from '../src/models/accounting-document.model';
 import { FiscalMonthlyReport } from '../src/models/fiscal-report.model';
 import {
+  AdvanceRecord,
   DelegationRecord,
   DocumentCompensationRecord,
   MonthlyReconciliationRecord
@@ -195,7 +196,7 @@ test('buildDocumentsZipPlan organizes files by month first, filters by date rang
       year: 2026,
       dateFrom: '2026-01-01',
       dateTo: '2026-01-31',
-      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS_AND_STATEMENTS'],
+      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS', 'BANK_STATEMENTS'],
       includeKsefXml: false,
       includeIndexCsv: true,
       lang: 'pl'
@@ -266,6 +267,41 @@ test('buildDocumentsZipPlan organizes files by month first, filters by date rang
   assert.equal(csv.includes('FV/01/2026'), true);
   assert.equal(csv.includes('FV/02/2026'), true);
   assert.equal(csv.includes('BRAK_PLIKU'), true);
+
+  // 5. Compensations and bank statements can be selected independently
+  const compOnly = buildDocumentsZipPlan(
+    { compensations, reconciliations },
+    {
+      year: 2026,
+      dateFrom: '2026-01-01',
+      dateTo: '2026-12-31',
+      categories: ['COMPENSATIONS'],
+      includeKsefXml: false,
+      includeIndexCsv: true,
+      lang: 'pl'
+    }
+  );
+  assert.equal(compOnly.files.length, 1);
+  assert.equal(compOnly.files[0].category, 'COMPENSATIONS');
+  assert.equal(compOnly.statsByCategory.COMPENSATIONS.filesCount, 1);
+  assert.equal(compOnly.statsByCategory.BANK_STATEMENTS.filesCount, 0);
+
+  const stmtOnly = buildDocumentsZipPlan(
+    { compensations, reconciliations },
+    {
+      year: 2026,
+      dateFrom: '2026-01-01',
+      dateTo: '2026-12-31',
+      categories: ['BANK_STATEMENTS'],
+      includeKsefXml: false,
+      includeIndexCsv: true,
+      lang: 'pl'
+    }
+  );
+  assert.equal(stmtOnly.files.length, 2);
+  assert.equal(stmtOnly.files.every((f) => f.category === 'BANK_STATEMENTS'), true);
+  assert.equal(stmtOnly.statsByCategory.BANK_STATEMENTS.filesCount, 2);
+  assert.equal(stmtOnly.statsByCategory.COMPENSATIONS.filesCount, 0);
 });
 
 test('buildDocumentsZipPlan supports bilingual (both) mode and BY_CATEGORY folder structure', () => {
@@ -358,7 +394,7 @@ test('buildDocumentsZipPlan supports bilingual (both) mode and BY_CATEGORY folde
       year: 2026,
       dateFrom: '2026-01-01',
       dateTo: '2026-12-31',
-      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS_AND_STATEMENTS'],
+      categories: ['NON_KSEF_DOCS', 'KSEF_DOCS', 'DELEGATIONS', 'FISCAL_REPORTS', 'COMPENSATIONS', 'BANK_STATEMENTS'],
       includeKsefXml: false,
       includeIndexCsv: true,
       lang: 'both',
@@ -387,4 +423,93 @@ test('buildDocumentsZipPlan supports bilingual (both) mode and BY_CATEGORY folde
   assert.equal(csv.includes('Kategoria / Category'), true);
   assert.equal(csv.includes('Dokumenty spoza KSeF / Financial documents (non-KSeF)'), true);
   assert.equal(csv.includes('BRAK_PLIKU / NO_FILE'), true);
+});
+
+test('buildDocumentsZipPlan includes printable HTML settlements and attachments for ADVANCES', () => {
+  const doc = new DocumentRecord({
+    id: 'adv_doc_1',
+    year: 2026,
+    documentType: 'COST',
+    source: 'MANUAL',
+    invoiceNumber: 'FV/55/2026',
+    issuedBy: 'PKP S.A.',
+    issuedOn: '2026-04-08',
+    attachments: [
+      { fileId: 'f_doc', fileName: 'bilet_zaliczka.pdf', contentType: 'application/pdf', s3Key: 'docs/bilet_zaliczka.pdf' }
+    ]
+  });
+  const del = new DelegationRecord({
+    id: 'adv_del_1',
+    year: 2026,
+    sequenceNumber: 'DEL 05/2026',
+    recipientName: 'Marek Nowak',
+    receivedDate: '2026-04-09',
+    delegationFormAttachment: {
+      fileId: 'f_del',
+      fileName: 'del_form.pdf',
+      contentType: 'application/pdf',
+      s3Key: 'docs/del_form.pdf'
+    }
+  });
+  const adv = new AdvanceRecord({
+    id: 'adv_zip_1',
+    year: 2026,
+    advanceNumber: '03/2026',
+    recipientName: 'Marek Nowak',
+    payoutDate: '2026-04-05',
+    payoutGrossAmount: 600,
+    usedGrossAmount: 600,
+    isSettled: true,
+    settledDocumentIds: ['adv_doc_1'],
+    settledDelegationIds: ['adv_del_1'],
+    settlementRequest: {
+      status: 'APPROVED',
+      submission: {
+        explanation: 'Wyjazd',
+        items: [
+          {
+            id: 'i1',
+            description: 'Paragon',
+            amount: 100,
+            currency: 'PLN',
+            attachments: [
+              { fileId: 'f_sub', fileName: 'paragon_kawa.jpg', contentType: 'image/jpeg', s3Key: 'docs/paragon_kawa.jpg' }
+            ]
+          }
+        ],
+        returnConfirmationAttachments: []
+      }
+    }
+  });
+
+  const plan = buildDocumentsZipPlan(
+    { advances: [adv], advanceDocuments: [doc], advanceDelegations: [del] },
+    {
+      year: 2026,
+      dateFrom: '2026-04-01',
+      dateTo: '2026-04-30',
+      categories: ['ADVANCES'],
+      includeKsefXml: false,
+      includeIndexCsv: true,
+      lang: 'pl'
+    }
+  );
+
+  const paths = plan.files.map((f) => f.zipPath);
+  assert.ok(paths.includes('2026-04/Zaliczki/03_2026__Marek_Nowak/00_Rozliczenie_03_2026.html'));
+  assert.ok(paths.includes('2026-04/Zaliczki/03_2026__Marek_Nowak/paragon_kawa.jpg'));
+  assert.ok(paths.some((p) => p.includes('2026-04/Zaliczki/03_2026__Marek_Nowak/01_Dokumenty_powiazane/2026-04-08__FV_55_2026')));
+  assert.ok(paths.some((p) => p.includes('2026-04/Zaliczki/03_2026__Marek_Nowak/01_Dokumenty_powiazane/Delegacja__DEL_05_2026__Marek_Nowak/del_form.pdf')));
+
+  const htmlEntry = plan.files.find((f) => f.inlineHtmlSpec?.kind === 'ADVANCE_SUMMARY');
+  assert.ok(htmlEntry);
+  assert.equal(htmlEntry.inlineHtmlSpec?.recordId, 'adv_zip_1');
+
+  const csv = buildDocumentsZipIndexCsv({
+    fileResults: plan.files.map((entry) => ({ entry, status: 'OK' as const })),
+    missingAttachmentRecords: plan.missingAttachmentRecords,
+    lang: 'pl'
+  });
+  assert.ok(csv.includes('Zaliczki'));
+  assert.ok(csv.includes('00_Rozliczenie_03_2026.html'));
 });

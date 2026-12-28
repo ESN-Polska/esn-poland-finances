@@ -3,6 +3,7 @@ import { DynamoDB } from 'idea-aws';
 import {
   AuditLogActor,
   AuditLogCategory,
+  AuditLogEmailPreview,
   AuditLogFieldDiff,
   AuditLogLevel,
   AuditLogRecord,
@@ -11,6 +12,7 @@ import {
   getAuditLogMonth,
   LogsModuleConfigurations,
   normalizeLogsConfig,
+  sanitizeEmailPreview,
   sanitizeMetadata,
   simplifyUserAgent
 } from '../models/audit-log.model';
@@ -32,6 +34,7 @@ export interface WriteAuditLogInput {
   entityLabel?: string;
   changes?: AuditLogFieldDiff[];
   metadata?: Record<string, unknown>;
+  emailPreview?: AuditLogEmailPreview;
   event?: any;
   clientSummary?: string;
   requestId?: string;
@@ -173,6 +176,7 @@ export async function writeAuditLog(ddb: DynamoDB, input: WriteAuditLogInput): P
     const clientSummary = input.clientSummary ?? buildClientSummaryFromEvent(input.event);
     const requestId = input.requestId ?? extractRequestIdFromEvent(input.event);
     const metadata = sanitizeMetadata(input.metadata);
+    const emailPreview = sanitizeEmailPreview(input.emailPreview);
     const changes = input.changes?.length ? input.changes.slice(0, 50) : undefined;
 
     const record: AuditLogRecord = {
@@ -192,6 +196,7 @@ export async function writeAuditLog(ddb: DynamoDB, input: WriteAuditLogInput): P
       ...(entityKey ? { entityKey } : {}),
       ...(changes ? { changes } : {}),
       ...(metadata ? { metadata } : {}),
+      ...(emailPreview ? { emailPreview } : {}),
       ...(clientSummary ? { clientSummary } : {}),
       ...(requestId ? { requestId } : {}),
       expiresAt: computeExpiresAtEpoch(timestamp, input.category, logsConfig)

@@ -8,10 +8,18 @@ import {
   getSectionDelegationAmount,
   isDocumentInSectionYear,
   LinkedTransactionSummary,
+  projectSectionsForYear,
   resolveSectionDocAllocationAmount,
   YearSectionInputs
 } from '../models/section-execution.util';
-import { DelegationRecord, InternalTransfer, SectionProfileRecord, SectionSubAccount } from '../models/subledgers.model';
+import {
+  DelegationRecord,
+  InternalTransfer,
+  SectionProfileRecord,
+  SectionSubAccount,
+  getSectionOriginYear
+} from '../models/subledgers.model';
+import { querySubledgersByType } from '../utils/ddbHelpers';
 
 export {
   applySectionExecutionForYear,
@@ -39,8 +47,39 @@ export async function loadAndComputeSectionsAcrossYears(params: {
   const sortedYears = Array.from(new Set(years)).filter((y) => y > 0).sort((a, b) => a - b);
   if (sortedYears.length === 0) return [];
 
+  let rawAllSections = await querySubledgersByType(ddb, tables.subledgers, 'sections');
+  if (!rawAllSections || rawAllSections.length === 0) {
+    // Fallback for test doubles/environments that only index `byYearType` without `bySubledgerType`
+    const perYearLists = await Promise.all(
+      sortedYears.map((yr) =>
+        ddb
+          .query({
+            TableName: tables.subledgers,
+            IndexName: 'byYearType',
+            KeyConditionExpression: '#yr = :year AND #tp = :type',
+            ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+            ExpressionAttributeValues: { ':year': yr, ':type': 'sections' }
+          })
+          .catch(() => [])
+      )
+    );
+    rawAllSections = perYearLists.flat();
+  }
+  const allSectionRecords = (rawAllSections || []).map((raw: any) => new SectionSubAccount(raw));
+
+  let minYear = sortedYears[0];
+  const maxYear = sortedYears[sortedYears.length - 1];
+  for (const sec of allSectionRecords) {
+    const oy = getSectionOriginYear(sec);
+    if (oy > 0 && oy < minYear) minYear = oy;
+  }
+  const computeYears: number[] = [];
+  for (let y = minYear; y <= maxYear; y++) {
+    computeYears.push(y);
+  }
+
   const docYearsNeeded = new Set<number>();
-  for (const yr of sortedYears) {
+  for (const yr of computeYears) {
     if (yr - 1 > 1990) docYearsNeeded.add(yr - 1);
     docYearsNeeded.add(yr);
     docYearsNeeded.add(yr + 1);
@@ -63,17 +102,8 @@ export async function loadAndComputeSectionsAcrossYears(params: {
     : Promise.resolve([] as any[][]);
 
   const yearsPromise = Promise.all(
-    sortedYears.map(async (yr) => {
-      const [rawSections, rawTxs, rawTransfers, rawDelegations, budgetData] = await Promise.all([
-        ddb
-          .query({
-            TableName: tables.subledgers,
-            IndexName: 'byYearType',
-            KeyConditionExpression: '#yr = :year AND #tp = :type',
-            ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
-            ExpressionAttributeValues: { ':year': yr, ':type': 'sections' }
-          })
-          .catch(() => []),
+    computeYears.map(async (yr) => {
+      const [rawTxs, rawTransfers, rawDelegations, budgetData] = await Promise.all([
         ddb
           .query({
             TableName: tables.transactions,
@@ -111,18 +141,7 @@ export async function loadAndComputeSectionsAcrossYears(params: {
           : Promise.resolve(null)
       ]);
 
-      const mergedSections = (rawSections || []).map((raw: any) => {
-        const s = new SectionSubAccount(raw);
-        const profile = s.sectionCode ? profileMap.get(s.sectionCode.toLowerCase()) : undefined;
-        if (profile) {
-          if (profile.esnAccountsSectionCode) s.esnAccountsSectionCode = profile.esnAccountsSectionCode;
-          if (profile.sectionNips?.length) s.sectionNips = [...profile.sectionNips];
-          if (profile.universityName) s.universityName = profile.universityName;
-          if (profile.universityNips?.length) s.universityNips = [...profile.universityNips];
-          if (profile.sectionName) s.sectionName = profile.sectionName;
-        }
-        return s;
-      });
+      const mergedSections = projectSectionsForYear(allSectionRecords, yr, profileMap);
 
       return {
         year: yr,
@@ -153,13 +172,16 @@ export async function loadAndComputeSectionsAcrossYears(params: {
     documents: allDocs
   }));
 
+  const requestedYearSet = new Set(sortedYears);
   let prevSaldoMap = new Map<string, number>();
   const allComputed: SectionSubAccount[] = [];
   for (const yearInputs of yearDataList) {
     if (yearInputs.sections.length === 0) continue;
     const { computedSections, nextPrevSaldoMap } = applySectionExecutionForYear(yearInputs, prevSaldoMap);
     prevSaldoMap = nextPrevSaldoMap;
-    allComputed.push(...computedSections);
+    if (requestedYearSet.has(yearInputs.year)) {
+      allComputed.push(...computedSections);
+    }
   }
 
   return allComputed;

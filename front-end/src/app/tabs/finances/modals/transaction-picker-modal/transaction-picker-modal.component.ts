@@ -1,10 +1,11 @@
 import { AfterViewInit, Component, Input, OnInit, ViewChild, ElementRef, inject } from '@angular/core';
 import { ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
-import { BankTransactionRecord } from '@models/cashflow-transaction.model';
+import { BankTransactionRecord, isCashTransaction } from '@models/cashflow-transaction.model';
 import { AccountingDocumentType } from '@models/accounting-document.model';
 import { normalizeSearchText } from '@models/search.util';
 import { FinancesService } from '../../../../services/finances.service';
+import { FinancesStateService } from '../../../../services/finances-state.service';
 import {
   doesTransferTitleMatchIdentifier,
   localizeSettlementTargetLabel
@@ -25,6 +26,7 @@ export type TxDirectionFilter = 'ALL' | 'OUTFLOW' | 'INFLOW';
 export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   private modalCtrl = inject(ModalController);
   private financesService = inject(FinancesService);
+  private stateService = inject(FinancesStateService);
   private translate = inject(TranslateService);
 
   @ViewChild('searchInput') searchInputRef?: ElementRef<HTMLInputElement>;
@@ -102,7 +104,12 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
   }
 
   private prepareTransactions(): void {
-    const list = Array.isArray(this.transactions) ? [...this.transactions] : [];
+    const canCash = this.stateService.canAccessCashDesk;
+    const canBank = this.stateService.canAccessBankTransactions;
+    const list = (Array.isArray(this.transactions) ? [...this.transactions] : []).filter((tx) => {
+      const cash = isCashTransaction(tx);
+      return cash ? canCash : canBank;
+    });
 
     // Sort newest transactions first (bookingDate/operationDate desc, then sequence number desc)
     list.sort((a, b) => {
@@ -257,6 +264,10 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
     return doesTransactionMatchDocumentTaxId(this.partyTaxId, tx.transferTitle, tx.partyName);
   }
 
+  public isCashTx(tx: BankTransactionRecord): boolean {
+    return isCashTransaction(tx);
+  }
+
   private applyFilters(): void {
     const q = normalizeSearchText(this.searchQuery.trim());
     const qDot = this.searchQuery.trim().toLowerCase().replace(/,/g, '.').replace(/\s+/g, '');
@@ -272,6 +283,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
 
       const party = normalizeSearchText(tx.partyName);
       const title = normalizeSearchText(tx.transferTitle);
+      const cashNo = normalizeSearchText(tx.cashOperationNumber);
       const isoDate = (tx.bookingDate || tx.operationDate || '').toLowerCase();
       const plDate = this.formatPlDate(isoDate);
       const amtAbs = Math.abs(tx.amount).toFixed(2);
@@ -286,6 +298,7 @@ export class TransactionPickerModalComponent implements OnInit, AfterViewInit {
       return (
         party.includes(q) ||
         title.includes(q) ||
+        cashNo.includes(q) ||
         isoDate.includes(q) ||
         plDate.includes(q) ||
         amtAbs.includes(qDot) ||

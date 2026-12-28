@@ -4,6 +4,7 @@ import { LoadingController, ModalController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 import { Subscription } from 'rxjs';
 import { FinancialRequest } from '@models/financial-request.model';
+import { AdvanceRecord } from '@models/subledgers.model';
 import { AppPermission, Configurations, DEFAULT_CONFIGURATIONS } from '@models/configurations.model';
 import { User } from '@models/user.model';
 import {
@@ -11,6 +12,7 @@ import {
   EMPTY_ACTION_REQUIRED_SUMMARY,
   RequestsService
 } from '../../services/requests.service';
+import { FinancesService } from '../../services/finances.service';
 import { AppService } from '../../app.service';
 import { ConfigurationsService } from '../configurations/configurations.service';
 import { UsersService } from '../../common/users.service';
@@ -30,6 +32,7 @@ export class HomePage implements OnInit, OnDestroy {
 
   public recentRequests: FinancialRequest[] = [];
   public myRequestsCount = 0;
+  public pendingAdvancesToSettle: AdvanceRecord[] = [];
   public failedAvatarKeys = new Set<string>();
   public actionSummary: ActionRequiredSummary = EMPTY_ACTION_REQUIRED_SUMMARY;
   private actionSummarySub?: Subscription;
@@ -51,6 +54,7 @@ export class HomePage implements OnInit, OnDestroy {
     public app: AppService,
     private router: Router,
     private requestsService: RequestsService,
+    private financesService: FinancesService,
     private configurationsService: ConfigurationsService,
     private usersService: UsersService,
     private modalCtrl: ModalController,
@@ -190,12 +194,32 @@ export class HomePage implements OnInit, OnDestroy {
   public async loadData(forceStats: boolean = false): Promise<void> {
     const tasks: Promise<any>[] = [
       this.loadRecentActivity(),
+      this.loadPendingAdvances(),
       this.loadAccessStatistics(forceStats, forceStats ? this.usersSearchQuery : undefined)
     ];
     if (this.requestsService.canActOnRequests()) {
       tasks.push(this.requestsService.refreshAllRequestsIfStale(forceStats ? 0 : 15_000).catch(() => {}));
     }
     await Promise.all(tasks);
+  }
+
+  public async loadPendingAdvances(): Promise<void> {
+    if (!this.app.currentUser || this.app.currentUser.isGuest) {
+      this.pendingAdvancesToSettle = [];
+      return;
+    }
+    try {
+      const list = await this.financesService.getMyAdvances();
+      this.pendingAdvancesToSettle = (list || []).filter(
+        (a) => !a.isSettled && ['REQUESTED', 'CHANGES_REQUESTED'].includes(a.settlementRequest?.status || '')
+      );
+    } catch {
+      this.pendingAdvancesToSettle = [];
+    }
+  }
+
+  public openAdvanceSettlement(adv: AdvanceRecord): void {
+    this.router.navigate(['/t/requests/settle-advance', adv.id]);
   }
 
   public async loadRecentActivity(): Promise<void> {
@@ -258,6 +282,9 @@ export class HomePage implements OnInit, OnDestroy {
           }
           if (!existingGuest.guestPurpose && inv.purpose) existingGuest.guestPurpose = inv.purpose;
           if (!existingGuest.guestPosition && inv.position) existingGuest.guestPosition = inv.position;
+          if (!existingGuest.guestPositionPresetId && inv.positionPresetId) {
+            existingGuest.guestPositionPresetId = inv.positionPresetId;
+          }
         } else if (accessTime) {
           guestUsersFromInvites.push(
             new User({
@@ -269,6 +296,7 @@ export class HomePage implements OnInit, OnDestroy {
               guestInvitationId: inv.id,
               guestPurpose: inv.purpose,
               guestPosition: inv.position,
+              guestPositionPresetId: inv.positionPresetId,
               lastLoginAt: accessTime,
               lastAccessedAt: accessTime
             })
@@ -330,7 +358,9 @@ export class HomePage implements OnInit, OnDestroy {
         (u.sectionCode || '').toLowerCase().includes(query) ||
         (u.country || '').toLowerCase().includes(query) ||
         (u.guestPurpose || '').toLowerCase().includes(query) ||
-        (u.guestPosition || '').toLowerCase().includes(query) ||
+        this.requestsService
+          .getPresetSearchTokens('position', u.guestPositionPresetId, u.guestPosition)
+          .some(t => t.includes(query)) ||
         (u.isGuest && ('guest'.includes(query) || 'gość'.includes(query)))
       );
     }
@@ -362,7 +392,13 @@ export class HomePage implements OnInit, OnDestroy {
 
   public getUserOrigin(user: User): string {
     if (user.isGuest) {
-      return user.guestPosition?.trim() || this.translate.instant('CONFIGURATIONS.GUEST_BADGE');
+      const translatedPos = this.requestsService.resolvePresetText(
+        'position',
+        user.guestPositionPresetId,
+        user.guestPosition,
+        this.translate.currentLang || this.app.currentLanguage || 'pl'
+      );
+      return translatedPos?.trim() || this.translate.instant('CONFIGURATIONS.GUEST_BADGE');
     }
     return user.getOrigin(this.app.configurations?.usersOriginDisplay) || '';
   }

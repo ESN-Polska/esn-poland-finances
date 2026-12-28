@@ -55,9 +55,13 @@ export class DocumentsZipExportModalComponent implements OnInit {
   public selectedCategories: Record<DocumentsZipCategory, boolean> = {
     NON_KSEF_DOCS: true,
     KSEF_DOCS: true,
+    ADVANCES: true,
     DELEGATIONS: true,
     FISCAL_REPORTS: true,
-    COMPENSATIONS_AND_STATEMENTS: true
+    CASH_DESK: true,
+    COMPENSATIONS: true,
+    BANK_STATEMENTS: true,
+    GRANTS: true
   };
 
   public includeKsefXml: boolean = false;
@@ -81,18 +85,12 @@ export class DocumentsZipExportModalComponent implements OnInit {
     this.exportLang = langCode === 'both' ? 'both' : langCode.startsWith('en') ? 'en' : 'pl';
 
     const canDocs = this.stateService.canAccessSubtab('DOCUMENTS');
+    const canAdvances = this.stateService.canAccessSubtab('ADVANCES');
     const canDels = this.stateService.canAccessSubtab('DELEGATIONS');
     const canFiscal = this.stateService.canAccessSubtab('FISCAL');
-    const canSummary = this.stateService.canAccessSubtab('SUMMARY') || this.stateService.canExport;
+    const canSummary = this.stateService.canAccessSubtab('SUMMARY');
 
     const allOptions: DocumentsZipCategoryUiOption[] = [
-      {
-        id: 'NON_KSEF_DOCS',
-        icon: 'document-attach-outline',
-        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_NON_KSEF',
-        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_NON_KSEF_DESC',
-        available: canDocs
-      },
       {
         id: 'KSEF_DOCS',
         icon: 'receipt-outline',
@@ -101,11 +99,18 @@ export class DocumentsZipExportModalComponent implements OnInit {
         available: canDocs
       },
       {
-        id: 'DELEGATIONS',
-        icon: 'airplane-outline',
-        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_DELEGATIONS',
-        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_DELEGATIONS_DESC',
-        available: canDels
+        id: 'NON_KSEF_DOCS',
+        icon: 'document-attach-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_NON_KSEF',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_NON_KSEF_DESC',
+        available: canDocs
+      },
+      {
+        id: 'COMPENSATIONS',
+        icon: 'swap-horizontal-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_COMPENSATIONS',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_COMPENSATIONS_DESC',
+        available: canDocs || canSummary
       },
       {
         id: 'FISCAL_REPORTS',
@@ -115,11 +120,39 @@ export class DocumentsZipExportModalComponent implements OnInit {
         available: canFiscal
       },
       {
-        id: 'COMPENSATIONS_AND_STATEMENTS',
-        icon: 'swap-horizontal-outline',
-        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_COMPENSATIONS_STATEMENTS',
-        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_COMPENSATIONS_STATEMENTS_DESC',
-        available: canDocs || canSummary
+        id: 'CASH_DESK',
+        icon: 'cash-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_CASH_DESK',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_CASH_DESK_DESC',
+        available: this.stateService.canAccessCashDesk
+      },
+      {
+        id: 'ADVANCES',
+        icon: 'cash-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_ADVANCES',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_ADVANCES_DESC',
+        available: canAdvances
+      },
+      {
+        id: 'DELEGATIONS',
+        icon: 'airplane-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_DELEGATIONS',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_DELEGATIONS_DESC',
+        available: canDels
+      },
+      {
+        id: 'BANK_STATEMENTS',
+        icon: 'wallet-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_BANK_STATEMENTS',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_BANK_STATEMENTS_DESC',
+        available: canSummary
+      },
+      {
+        id: 'GRANTS',
+        icon: 'bookmarks-outline',
+        labelKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_GRANTS',
+        descKey: 'FINANCES.MODALS.DOCUMENTS_ZIP_EXPORT.CAT_GRANTS_DESC',
+        available: this.stateService.canAccessSubtab('GRANTS')
       }
     ];
     this.categoryOptions = allOptions.filter((opt) => opt.available);
@@ -277,6 +310,14 @@ export class DocumentsZipExportModalComponent implements OnInit {
       return;
     }
 
+    const cats = new Set(this.activeCategories);
+    if (cats.has('ADVANCES') || cats.has('GRANTS') || cats.has('CASH_DESK')) {
+      const targetLang = this.exportLang === 'en' ? 'en' : 'pl';
+      if (!(await this.app.ensureDocumentExportConfigured(targetLang))) {
+        return;
+      }
+    }
+
     this.isExporting = true;
     this.progress = { phase: 'LOADING_METADATA', current: 0, total: 1 };
 
@@ -294,6 +335,14 @@ export class DocumentsZipExportModalComponent implements OnInit {
         lang: this.exportLang,
         folderStructure: this.folderStructure,
         csvSettings: this.app.configurations?.csvExportSettings,
+        numberFormatMode: this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD',
+        numberLocale: this.app.numberFormatLocale,
+        logoUrl: this.app.getOrganisationLogo(),
+        budgetOrgName: this.app.configurations?.financesConfig?.budgetOrganisationName,
+        appOrgName: this.app.configurations?.exportOrganisationName,
+        exportOrgNip: this.app.configurations?.exportOrganisationNip,
+        footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+        footerMode: this.app.getExportPdfFooterMode(),
         onProgress: (p) => {
           this.progress = p;
         }

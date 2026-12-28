@@ -6,7 +6,8 @@ import {
   isBudgetGroup,
   isBudgetLine
 } from '../models/annual-budget.model';
-import { getDdbRecordOrNull } from '../utils/ddbHelpers';
+import { isSectionVisibleInYear } from '../models/subledgers.model';
+import { getDdbRecordOrNull, querySubledgersByType } from '../utils/ddbHelpers';
 
 export interface CodeOwnerRef {
   code: string;
@@ -236,10 +237,15 @@ export async function checkBudgetCodesAgainstSubledgers(
   budget: AnnualBudget | any | null | undefined,
   extraCategories?: DynamicBudgetCategory[]
 ): Promise<string | null> {
-  const [sections, meetings] = await Promise.all([
-    queryYearSubledgerType(ddb, tables.subledgers, year, 'sections'),
+  const [allSectionsRaw, meetings] = await Promise.all([
+    querySubledgersByType(ddb, tables.subledgers, 'sections'),
     queryYearSubledgerType(ddb, tables.subledgers, year, 'meetings')
   ]);
+  const baseSections =
+    allSectionsRaw && allSectionsRaw.length > 0
+      ? allSectionsRaw
+      : await queryYearSubledgerType(ddb, tables.subledgers, year, 'sections');
+  const sections = (baseSections || []).filter((sec) => isSectionVisibleInYear(sec, year));
 
   return findBudgetCodeCollision({ year, budget, extraCategories, sections, meetings });
 }
@@ -254,14 +260,19 @@ export async function checkSubledgerCodesUniqueness(
     excludeId?: string;
   }
 ): Promise<string | null> {
-  const [budgetRaw, sections, meetings] = await Promise.all([
+  const [budgetRaw, allSectionsRaw, meetings] = await Promise.all([
     getDdbRecordOrNull(ddb, {
       TableName: tables.budgets,
       Key: { year: Number(params.year) }
     }),
-    queryYearSubledgerType(ddb, tables.subledgers, params.year, 'sections'),
+    querySubledgersByType(ddb, tables.subledgers, 'sections'),
     queryYearSubledgerType(ddb, tables.subledgers, params.year, 'meetings')
   ]);
+  const baseSections =
+    allSectionsRaw && allSectionsRaw.length > 0
+      ? allSectionsRaw
+      : await queryYearSubledgerType(ddb, tables.subledgers, params.year, 'sections');
+  const sections = (baseSections || []).filter((sec) => isSectionVisibleInYear(sec, params.year));
 
   return findSubledgerCodesCollision({
     year: params.year,

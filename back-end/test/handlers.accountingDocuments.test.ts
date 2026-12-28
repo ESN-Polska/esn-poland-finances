@@ -28,7 +28,7 @@ function seedDocsFixture(env: MockAwsEnvironment) {
           id: 'role_fin_mgr',
           name: 'Finances Manage Only',
           userIds: ['fin-user'],
-          permissions: [AppPermission.FINANCES.MANAGE]
+          permissions: [AppPermission.FINANCES.VIEW_ALL, AppPermission.FINANCES.MANAGE]
         }
       ],
       financesConfig: {
@@ -324,7 +324,7 @@ test('POST /accounting-documents/ocr rejects fileId/s3Key mismatch ([NEW-03]), c
   }
 });
 
-test('[REG-02 / REG-03 / REG-04 / REM-03 / REM-10.1] FINANCES.EXPORT & partial subtabs work, OCR accepts inboxId/fiscalReportId, subledger validates s3Key, empty s3Key+ocrS3Key rejected', async () => {
+test('[REG-02 / REG-03 / REG-04 / REM-03 / REM-10.1] Scoped FINANCES.EXPORT & VIEW_ALL + partial subtabs work, bare EXPORT blocked, OCR accepts inboxId/fiscalReportId, subledger validates s3Key, empty s3Key+ocrS3Key rejected', async () => {
   const env = createMockAwsEnvironment();
   try {
     seedDocsFixture(env);
@@ -332,8 +332,14 @@ test('[REG-02 / REG-03 / REG-04 / REM-03 / REM-10.1] FINANCES.EXPORT & partial s
     cfg.customRoles.push(
       {
         id: 'role_fin_export',
-        name: 'Finances Export Only',
+        name: 'Finances View All + Export',
         userIds: ['export-user'],
+        permissions: [AppPermission.FINANCES.VIEW_ALL, AppPermission.FINANCES.EXPORT]
+      },
+      {
+        id: 'role_fin_bare_export',
+        name: 'Finances Bare Export Only',
+        userIds: ['bare-export-user'],
         permissions: [AppPermission.FINANCES.EXPORT]
       },
       {
@@ -387,6 +393,17 @@ test('[REG-02 / REG-03 / REG-04 / REM-03 / REM-10.1] FINANCES.EXPORT & partial s
       })
     );
     assert.equal(exportSubledger.statusCode, 200);
+
+    const bareExportBlockedDocs = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/accounting-documents',
+        queryStringParameters: { year: '2026', exportAll: '1', skipSign: '1' },
+        user: { userId: 'bare-export-user' }
+      })
+    );
+    assert.equal(bareExportBlockedDocs.statusCode, 403);
 
     const exportWriteBlocked = await invokeHttpHandler(
       accountingDocsHandler,
@@ -545,6 +562,79 @@ test('[REG-02 / REG-03 / REG-04 / REM-03 / REM-10.1] FINANCES.EXPORT & partial s
     );
     assert.equal(closedFiscalOcr.statusCode, 403);
     assert.equal(env.textractCalls.length, textractCallsBefore);
+  } finally {
+    env.restore();
+  }
+});
+
+test('PUT and DELETE on an open-year active document linked to a closed-year advance reject with 403', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedDocsFixture(env);
+    env.seedTable(TEST_TABLES.subledgers, [
+      {
+        id: 'adv_closed_2025',
+        subledgerType: 'advances',
+        year: 2025,
+        advanceNumber: '03/2025',
+        recipientName: 'Jan Kowalski',
+        payoutGrossAmount: 500,
+        currency: 'PLN',
+        isSettled: false
+      }
+    ]);
+    env.seedTable(TEST_TABLES.documents, [
+      {
+        id: 'doc_open_linked_closed_adv',
+        year: 2026,
+        documentType: 'COST',
+        status: 'PAID',
+        invoiceNumber: 'FV/2026/ADV25',
+        issuedOn: '2026-02-10',
+        grossAmount: 200,
+        netAmount: 200,
+        currency: 'PLN',
+        paymentOrigin: 'ADVANCE',
+        linkedAdvanceId: 'adv_closed_2025',
+        linkedAdvanceAmount: 200
+      }
+    ]);
+
+    const putRes = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/accounting-documents',
+        user: { userId: 'fin-user' },
+        body: {
+          id: 'doc_open_linked_closed_adv',
+          year: 2026,
+          documentType: 'COST',
+          status: 'PAID',
+          invoiceNumber: 'FV/2026/ADV25',
+          issuedOn: '2026-02-10',
+          grossAmount: 250,
+          netAmount: 250,
+          currency: 'PLN',
+          paymentOrigin: 'ADVANCE',
+          linkedAdvanceId: 'adv_closed_2025',
+          linkedAdvanceAmount: 250
+        }
+      })
+    );
+    assert.equal(putRes.statusCode, 403);
+
+    const delRes = await invokeHttpHandler(
+      accountingDocsHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/accounting-documents/doc_open_linked_closed_adv',
+        pathParameters: { id: 'doc_open_linked_closed_adv' },
+        user: { userId: 'fin-user' }
+      })
+    );
+    assert.equal(delRes.statusCode, 403);
+    assert.ok(env.getItem(TEST_TABLES.documents, 'doc_open_linked_closed_adv'));
   } finally {
     env.restore();
   }

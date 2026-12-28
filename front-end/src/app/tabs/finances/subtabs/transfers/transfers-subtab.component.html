@@ -96,11 +96,11 @@
         </div>
 
         <div class="toolbarActions">
-          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
+          <ion-button *ngIf="stateService.canExportSubtab('INTERNAL')" fill="outline" size="small" color="medium" (click)="exportTransfers('CSV')" [title]="'FINANCES.EXPORT.CSV_TITLE' | translate">
             <ion-icon slot="start" name="download-outline"></ion-icon>
             CSV
           </ion-button>
-          <ion-button *ngIf="stateService.canExport" fill="outline" size="small" color="medium" (click)="exportTransfers('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
+          <ion-button *ngIf="stateService.canExportSubtab('INTERNAL')" fill="outline" size="small" color="medium" (click)="exportTransfers('PDF')" [title]="'FINANCES.EXPORT.PDF_TITLE' | translate">
             <ion-icon slot="start" name="document-text-outline"></ion-icon>
             PDF
           </ion-button>
@@ -232,10 +232,24 @@
               <td class="colIndex">{{ sortOrder === 'asc' ? ((currentPage - 1) * pageSize + i + 1) : (totalItems - ((currentPage - 1) * pageSize + i)) }}</td>
               <td style="font-weight: 700; white-space: nowrap">{{ t.date | appDate }}</td>
               <td>
-                <span class="codePill fromPill">{{ t.fromBudgetCode }}</span>
+                <button
+                  type="button"
+                  class="codePill fromPill clickable"
+                  (click)="jumpToCode(t.fromBudgetCode, $event)"
+                  [disabled]="!t.fromBudgetCode"
+                >
+                  {{ t.fromBudgetCode || '-' }}
+                </button>
               </td>
               <td>
-                <span class="codePill toPill">{{ t.toBudgetCode }}</span>
+                <button
+                  type="button"
+                  class="codePill toPill clickable"
+                  (click)="jumpToCode(t.toBudgetCode, $event)"
+                  [disabled]="!t.toBudgetCode"
+                >
+                  {{ t.toBudgetCode || '-' }}
+                </button>
               </td>
               <td style="text-align: right; font-weight: 800; font-size: 0.95rem; white-space: nowrap">
                 {{ t.amount | financeNumber:{ currency: 'PLN' } }}

@@ -241,6 +241,8 @@
 
     .mValue {
       font-size: 1.2rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
       color: var(--text-dark, #1e293b);
 
       &.text-pln {

@@ -1,7 +1,17 @@
+import {
+  createMockAwsEnvironment,
+  invokeHttpHandler,
+  makeV2Event,
+  TEST_TABLES
+} from './helpers/handlerTestHarness';
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+
+import { handler as subledgersHandler } from '../src/handlers/financialSubledgers';
+import { handler as budgetsHandler } from '../src/handlers/budgets';
 
 import {
   AppPermission,
@@ -60,7 +70,7 @@ test('[SEC-04] Role assignment and blocklist match strictly by immutable userId,
         id: 'role-1',
         name: 'Finance Viewer',
         userIds: ['real-custom-sub'],
-        permissions: [AppPermission.FINANCES.VIEW],
+        permissions: [AppPermission.FINANCES.VIEW_ALL],
         extendedRolePatterns: []
       } as CustomRole
     ]
@@ -381,8 +391,20 @@ test('[REM-01 / REM-05 / REM-06 / REM-08 / REG-02] CDK IAM UpdateItem on users, 
   assert.ok(bankErrors.includes('financesConfig.bankAccounts.primaryPlnIban'));
   assert.ok(bankErrors.includes('financesConfig.bankAccounts.swiftBic'));
 
-  // [REG-02] FINANCES.EXPORT can read all subledger types
-  const exportUser = new User({ userId: 'exp-1', permissions: [AppPermission.FINANCES.EXPORT] });
+  // [REG-02 / Scoped RBAC] Bare FINANCES.EXPORT or Cash-only cannot read unpermitted subledgers; VIEW_ALL + EXPORT can read all
+  const bareExportUser = new User({ userId: 'exp-bare', permissions: [AppPermission.FINANCES.EXPORT] });
+  const cashierUser = new User({
+    userId: 'cashier-1',
+    permissions: [
+      AppPermission.FINANCES.TRANSACTIONS_CASH,
+      AppPermission.FINANCES.MANAGE,
+      AppPermission.FINANCES.EXPORT
+    ]
+  });
+  const exportUser = new User({
+    userId: 'exp-1',
+    permissions: [AppPermission.FINANCES.VIEW_ALL, AppPermission.FINANCES.EXPORT]
+  });
   for (const st of [
     'reconciliation',
     'summary_counters',
@@ -394,7 +416,9 @@ test('[REM-01 / REM-05 / REM-06 / REM-08 / REG-02] CDK IAM UpdateItem on users, 
     'deposits',
     'compensations'
   ]) {
-    assert.strictEqual(canReadSubledgerType(exportUser, st), true, `Expected FINANCES.EXPORT to read ${st}`);
+    assert.strictEqual(canReadSubledgerType(bareExportUser, st), false, `Expected bare FINANCES.EXPORT NOT to read ${st}`);
+    assert.strictEqual(canReadSubledgerType(cashierUser, st), false, `Expected Cashier NOT to read ${st}`);
+    assert.strictEqual(canReadSubledgerType(exportUser, st), true, `Expected VIEW_ALL + EXPORT to read ${st}`);
   }
 
   // Empty/missing guest expiresAt fails closed
@@ -513,4 +537,203 @@ test('Pending sub-budget viewer nicknames resolve to immutable userId on save an
   const resolveFnMatch = loginSource.match(/private async resolvePendingSubBudgetViewers[\s\S]*?\n  \}/);
   assert.ok(resolveFnMatch);
   assert.doesNotMatch(resolveFnMatch![0], /administratorsIds|managersIds|auditorsIds|blockedUserIds|customRoles/);
+});
+
+test('Pre-release audit regressions: cashflowTransactions IAM read tables, scoped financialSubledgers RBAC, budgets openingBalancesOnly DRAFT guard, and i18n en/pl parity', async () => {
+  // 1. deploy/api-stack.ts includes document_inbox and financial_requests in cashflowTransactions read tables
+  const apiStackSource = fs.readFileSync(path.resolve(__dirname, '../deploy/api-stack.ts'), 'utf8');
+  const cashflowGrantMatch = apiStackSource.match(/grantTables\(\s*'cashflowTransactions'[\s\S]*?\)/);
+  assert.ok(cashflowGrantMatch, 'cashflowTransactions grantTables call must exist in api-stack.ts');
+  assert.match(cashflowGrantMatch![0], /'document_inbox'/);
+  assert.match(cashflowGrantMatch![0], /'financial_requests'/);
+
+  // 2 & 3. Scoped financialSubledgers writer & budgets openingBalancesOnly guard
+  const env = createMockAwsEnvironment();
+  try {
+    env.seedTable(TEST_TABLES.configurations, [
+      {
+        PK: '1',
+        updatedAt: '2026-06-01T10:00:00.000Z',
+        administratorsIds: ['admin-1'],
+        managersIds: [],
+        auditorsIds: [],
+        customRoles: [
+          {
+            id: 'role_grants_writer',
+            name: 'Grants Scoped Writer',
+            userIds: ['grants-writer'],
+            permissions: [AppPermission.FINANCES.MANAGE, AppPermission.FINANCES.GRANTS],
+            extendedRolePatterns: []
+          },
+          {
+            id: 'role_finances_manage_only',
+            name: 'Finances Manage Only',
+            userIds: ['ob-manager'],
+            permissions: [AppPermission.FINANCES.MANAGE],
+            extendedRolePatterns: []
+          }
+        ],
+        financesConfig: { closedYears: {} }
+      }
+    ]);
+    env.seedTable(TEST_TABLES.subledgers, [
+      {
+        id: 'adv_existing_1',
+        subledgerType: 'advances',
+        year: 2026,
+        advanceNumber: '01/2026',
+        recipientName: 'Jan Kowalski',
+        payoutGrossAmount: 500,
+        currency: 'PLN'
+      }
+    ]);
+
+    // Scoped writer (FINANCES.MANAGE + FINANCES.GRANTS, no VIEW_ALL) succeeds (200) on PUT and DELETE /financial-subledgers/grants
+    const putGrantRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/financial-subledgers/grants',
+        pathParameters: { type: 'grants' },
+        user: { userId: 'grants-writer' },
+        body: {
+          id: 'grant_scoped_1',
+          year: 2026,
+          code: 'SCOPED-2026',
+          name: 'Scoped Grant',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          currency: 'PLN',
+          status: 'OPEN',
+          budgetItems: [],
+          payoutTxLinks: []
+        }
+      })
+    );
+    assert.equal(putGrantRes.statusCode, 200);
+    assert.equal(putGrantRes.body.id, 'grant_scoped_1');
+
+    // Cross-subledgerType overwrite rejected with 403
+    const crossTypePut = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/financial-subledgers/grants',
+        pathParameters: { type: 'grants' },
+        user: { userId: 'grants-writer' },
+        body: {
+          id: 'adv_existing_1',
+          year: 2026,
+          code: 'HIJACK',
+          name: 'Hijack Advance',
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          currency: 'PLN',
+          status: 'OPEN'
+        }
+      })
+    );
+    assert.equal(crossTypePut.statusCode, 403);
+
+    // Scoped grants writer gets 403 on other subledger types (advances)
+    const otherTypePut = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/financial-subledgers/advances',
+        pathParameters: { type: 'advances' },
+        user: { userId: 'grants-writer' },
+        body: {
+          id: 'adv_denied_1',
+          year: 2026,
+          advanceNumber: '99/2026',
+          recipientName: 'Denied',
+          payoutGrossAmount: 100
+        }
+      })
+    );
+    assert.equal(otherTypePut.statusCode, 403);
+
+    // Unknown / internal subledgerType rejected with 400
+    for (const badType of ['ksef_sync', 'budget_exec_cache']) {
+      const badTypeRes = await invokeHttpHandler(
+        subledgersHandler,
+        makeV2Event({
+          method: 'PUT',
+          path: `/financial-subledgers/${badType}`,
+          pathParameters: { type: badType },
+          user: { userId: 'grants-writer' },
+          body: { id: `bad_${badType}`, year: 2026, subledgerType: badType }
+        })
+      );
+      assert.equal(badTypeRes.statusCode, 400, `Expected 400 for subledgerType=${badType}`);
+    }
+
+    const delGrantRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/financial-subledgers/grants/grant_scoped_1',
+        pathParameters: { type: 'grants', id: 'grant_scoped_1' },
+        user: { userId: 'grants-writer' }
+      })
+    );
+    assert.equal(delGrantRes.statusCode, 200);
+
+    // 3. budgets: FINANCES.MANAGE (without FINANCES.BUDGET) sending openingBalancesOnly when no budget exists
+    // creates a DRAFT budget with empty categories and only openingBalances
+    const obCreateRes = await invokeHttpHandler(
+      budgetsHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/budgets/2028',
+        pathParameters: { year: '2028' },
+        user: { userId: 'ob-manager' },
+        body: {
+          openingBalancesOnly: true,
+          status: 'ADOPTED',
+          categories: [{ id: 'c1', name: 'X' }],
+          openingBalances: { bankPln: 1234.56, bankPlnStartingBalance: 1234.56, totalOpeningBalance: 1234.56 }
+        }
+      })
+    );
+    assert.equal(obCreateRes.statusCode, 200);
+    assert.equal(obCreateRes.body.year, 2028);
+    assert.equal(obCreateRes.body.status, 'DRAFT');
+    assert.deepEqual(obCreateRes.body.categories, []);
+    assert.equal(obCreateRes.body.openingBalances.bankPlnStartingBalance, 1234.56);
+  } finally {
+    env.restore();
+  }
+
+  // 4. en.json vs pl.json parity check (including CONFIGURATIONS.FINANCES_PAGE_SECTIONS.CASH_DESK)
+  const enJson = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, '../../front-end/src/assets/i18n/en.json'), 'utf8')
+  );
+  const plJson = JSON.parse(
+    fs.readFileSync(path.resolve(__dirname, '../../front-end/src/assets/i18n/pl.json'), 'utf8')
+  );
+  const collectKeys = (obj: Record<string, any>, prefix = ''): string[] => {
+    const keys: string[] = [];
+    for (const [k, v] of Object.entries(obj || {})) {
+      const fullKey = prefix ? `${prefix}.${k}` : k;
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        keys.push(...collectKeys(v, fullKey));
+      } else {
+        keys.push(fullKey);
+      }
+    }
+    return keys;
+  };
+  const enKeys = collectKeys(enJson);
+  const plKeys = collectKeys(plJson);
+  const plSet = new Set(plKeys);
+  const enSet = new Set(enKeys);
+  const missingInPl = enKeys.filter((k) => !plSet.has(k));
+  const missingInEn = plKeys.filter((k) => !enSet.has(k));
+  assert.deepEqual(missingInPl, []);
+  assert.deepEqual(missingInEn, []);
+  assert.equal(plKeys.length, enKeys.length);
+  assert.ok(enJson?.CONFIGURATIONS?.FINANCES_PAGE_SECTIONS?.CASH_DESK);
+  assert.ok(plJson?.CONFIGURATIONS?.FINANCES_PAGE_SECTIONS?.CASH_DESK);
 });

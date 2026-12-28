@@ -3,8 +3,9 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import { SignedURL } from 'idea-toolbox';
 import { AppPermission, Configurations } from '../models/configurations.model';
 import { DocumentRecord } from '../models/accounting-document.model';
+import { isCashTransaction } from '../models/cashflow-transaction.model';
 import { FinancialRequest } from '../models/financial-request.model';
-import { MeetingRecord, SectionProfileRecord } from '../models/subledgers.model';
+import { isAdvanceOwnedByUser, isDelegationOwnedByUser, MeetingRecord, SectionProfileRecord } from '../models/subledgers.model';
 import { User } from '../models/user.model';
 import {
   canPreviewAllAssignedContexts,
@@ -20,7 +21,8 @@ import {
   isManagedPrivateAttachmentKey,
   isS3KeyUploadedByUser,
   requestContainsS3Key,
-  subledgerContainsS3Key
+  subledgerContainsS3Key,
+  transactionContainsS3Key
 } from '../services/attachmentCleanup';
 import {
   doesDelegationBelongToSection,
@@ -30,9 +32,11 @@ import {
 } from '../services/linkedContextItems';
 import { SIGNED_URL_GET_EXPIRES_SEC, signS3GetUrl } from '../services/s3SignedUrls';
 import {
+  canAccessFinancesSubtab,
   canReadSubledgerType as canReadSubledgerTypeForUser,
   getNormalizedHttpMethod,
   hasAnyFinancesReadPermission as userHasAnyFinancesReadPermission,
+  hasFinancesViewAllAccess,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
 
@@ -48,7 +52,8 @@ const DDB_TABLES = {
   documents: process.env.DDB_TABLE_accounting_documents || `${PROJECT}-${STAGE}-accounting_documents`,
   documentInbox: process.env.DDB_TABLE_document_inbox || `${PROJECT}-${STAGE}-document_inbox`,
   subledgers: process.env.DDB_TABLE_financial_subledgers || `${PROJECT}-${STAGE}-financial_subledgers`,
-  fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`
+  fiscalReports: process.env.DDB_TABLE_fiscal_reports || `${PROJECT}-${STAGE}-fiscal_reports`,
+  transactions: process.env.DDB_TABLE_cashflow_transactions || `${PROJECT}-${STAGE}-cashflow_transactions`
 };
 
 const ddb = new DynamoDB();
@@ -93,6 +98,7 @@ class MediaRC extends ResourceController {
       !isPrivateDocument &&
       !this.user.isAdministrator &&
       !this.user.hasPermission(AppPermission.CONFIGURATIONS.OPTIONS) &&
+      !this.user.hasPermission(AppPermission.CONFIGURATIONS.EXPORTS) &&
       !this.user.hasPermission(AppPermission.CONFIGURATIONS.RESOURCES) &&
       !this.user.hasPermission(AppPermission.RULES.UPDATE)
     ) {
@@ -200,7 +206,7 @@ class MediaRC extends ResourceController {
     const isPublicDocument = this.body?.type === 'public_document';
     const isDocument = isPrivateDocument || isPublicDocument;
     const ext = this.body?.extension?.replace(/[^a-zA-Z0-9]/g, '').toLowerCase() || (isDocument ? 'pdf' : 'png');
-    const ALLOWED_DOCUMENT_EXTENSIONS = ['pdf', 'xlsx', 'xls', 'docx', 'doc', 'png', 'jpg', 'jpeg', 'csv'];
+    const ALLOWED_DOCUMENT_EXTENSIONS = ['pdf', 'xlsx', 'xls', 'docx', 'doc', 'png', 'jpg', 'jpeg', 'csv', 'zip'];
     const ALLOWED_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'];
     if (isDocument && !ALLOWED_DOCUMENT_EXTENSIONS.includes(ext)) {
       throw new HandledError(`File type .${ext} is not allowed for documents. Allowed types: ${ALLOWED_DOCUMENT_EXTENSIONS.join(', ')}`);
@@ -228,15 +234,7 @@ class MediaRC extends ResourceController {
   }
 
   private hasFullFinancesView(user: User): boolean {
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.isAuditor ||
-      user.hasPermission(AppPermission.FINANCES.PARENT) ||
-      user.hasPermission(AppPermission.FINANCES.VIEW) ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.EXPORT)
-    );
+    return hasFinancesViewAllAccess(user);
   }
 
   private hasFullRequestsView(user: User): boolean {
@@ -301,14 +299,14 @@ class MediaRC extends ResourceController {
     if (contextType === 'document') {
       const hasFullDocView =
         this.hasFullFinancesView(user) || user.hasPermission(AppPermission.FINANCES.DOCUMENTS);
-      const canReadDocs =
-        hasFullDocView ||
+      const canReadRevenueDocs =
         user.hasPermission(AppPermission.FINANCES.BUDGET) ||
         user.hasPermission(AppPermission.FINANCES.LINKS) ||
         user.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
         user.hasPermission(AppPermission.FINANCES.ADVANCES) ||
         user.hasPermission(AppPermission.FINANCES.SECTIONS);
-      if (!canReadDocs || !contextId) {
+      const canReadViaGrants = user.hasPermission(AppPermission.FINANCES.GRANTS);
+      if ((!hasFullDocView && !canReadRevenueDocs && !canReadViaGrants) || !contextId) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden: insufficient document permissions');
       }
@@ -319,7 +317,13 @@ class MediaRC extends ResourceController {
         this.returnStatusCode = 404;
         throw new HandledError('Document not found');
       }
-      if (!hasFullDocView && doc.documentType !== 'REVENUE') {
+      const allowedViaGrants =
+        canReadViaGrants &&
+        doc.documentType === 'COST' &&
+        Array.isArray(doc.grantAllocations) &&
+        doc.grantAllocations.length > 0;
+      const allowedViaRevenue = canReadRevenueDocs && doc.documentType === 'REVENUE';
+      if (!hasFullDocView && !allowedViaGrants && !allowedViaRevenue) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden: insufficient document permissions');
       }
@@ -384,6 +388,35 @@ class MediaRC extends ResourceController {
       return;
     }
 
+    if (contextType === 'transaction') {
+      if (!contextId) {
+        this.returnStatusCode = 400;
+        throw new HandledError('contextId is required');
+      }
+      const tx = await ddb
+        .get({ TableName: DDB_TABLES.transactions, Key: { id: contextId } })
+        .catch(() => null);
+      if (!tx) {
+        this.returnStatusCode = 404;
+        throw new HandledError('Transaction not found');
+      }
+      const isCash = isCashTransaction(tx);
+      const canReadTx =
+        this.hasFullFinancesView(user) ||
+        (isCash
+          ? canAccessFinancesSubtab(user, 'TRANSACTIONS_CASH')
+          : canAccessFinancesSubtab(user, 'TRANSACTIONS_BANK'));
+      if (!canReadTx) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: insufficient transaction attachment permissions');
+      }
+      if (!transactionContainsS3Key(tx, s3Key)) {
+        this.returnStatusCode = 403;
+        throw new HandledError('Forbidden: attachment does not belong to transaction');
+      }
+      return;
+    }
+
     if (contextType === 'subledger') {
       if (!contextId) {
         this.returnStatusCode = 400;
@@ -396,7 +429,16 @@ class MediaRC extends ResourceController {
         this.returnStatusCode = 404;
         throw new HandledError('Record not found');
       }
-      if (!this.hasFullFinancesView(user) && !this.canReadSubledgerType(user, item.subledgerType)) {
+      const isAdvanceOwner =
+        item.subledgerType === 'advances' && !user.isGuest && isAdvanceOwnedByUser(item, user);
+      const isDelegationOwner =
+        item.subledgerType === 'delegations' && !user.isGuest && isDelegationOwnedByUser(item, user);
+      if (
+        !this.hasFullFinancesView(user) &&
+        !this.canReadSubledgerType(user, item.subledgerType) &&
+        !isAdvanceOwner &&
+        !isDelegationOwner
+      ) {
         this.returnStatusCode = 403;
         throw new HandledError('Forbidden: insufficient subledger permissions');
       }

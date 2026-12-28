@@ -21,6 +21,7 @@
     width: max-content;
     max-width: 100%;
     margin: 0 auto;
+    grid-auto-columns: max-content;
     scrollbar-width: none;
     --indicator-color: var(--ion-color-primary, var(--esn-cyan));
 
@@ -48,6 +49,19 @@
       ion-label {
         white-space: nowrap;
       }
+
+      &.overviewIconSegmentBtn {
+        flex: 0 0 auto;
+        width: 44px;
+        min-width: 44px;
+        max-width: 44px;
+        --padding-start: 8px;
+        --padding-end: 8px;
+
+        ion-icon {
+          font-size: 1.15rem;
+        }
+      }
     }
   }
 }
@@ -56,6 +70,10 @@
   max-width: 900px;
   margin: 0 auto;
   padding: 24px 16px calc(48px + env(safe-area-inset-bottom, 0px));
+
+  &.maxWidthContainerWide {
+    max-width: 1550px;
+  }
 
   @media (max-width: 640px) {
     padding: 16px 12px calc(36px + env(safe-area-inset-bottom, 0px));
@@ -140,6 +158,7 @@
     --inner-padding-end: 8px;
     margin-bottom: 8px;
     border-radius: 10px;
+    overflow: hidden;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
     border: 1px solid var(--border-color);
     transition: background-color 0.2s ease, border-color 0.2s ease;
@@ -432,6 +451,19 @@ body.dark {
 
       ion-label {
         white-space: nowrap;
+      }
+
+      &.overviewIconSegmentBtn {
+        flex: 0 0 auto;
+        width: 44px;
+        min-width: 44px;
+        max-width: 44px;
+        --padding-start: 8px;
+        --padding-end: 8px;
+
+        ion-icon {
+          font-size: 1.15rem;
+        }
       }
     }
   }
@@ -874,6 +906,70 @@ body.dark {
   }
 }
 
+.aList ion-item.yearScopeSelectItem {
+  --padding-top: 8px;
+  --padding-bottom: 8px;
+  --inner-padding-end: 16px;
+  --min-height: 58px;
+
+  > ion-icon[slot='start'] {
+    align-self: center;
+    margin-top: 0;
+    margin-bottom: 0;
+    margin-inline-end: 14px;
+    font-size: 1.35rem;
+    flex-shrink: 0;
+  }
+
+  > ion-spinner[slot='end'] {
+    align-self: center;
+    margin-top: 0;
+    margin-bottom: 0;
+  }
+
+  .yearScopeControlWrap {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+  }
+
+  .yearScopeLabel {
+    display: block;
+    margin: 0;
+    padding: 0;
+    color: var(--text-medium);
+    font-size: 0.72rem;
+    font-weight: 600;
+    line-height: 1.3;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  ion-select.yearScopeSelect {
+    position: relative;
+    width: 100%;
+    min-height: 28px;
+    --padding-top: 2px;
+    --padding-bottom: 2px;
+    --padding-start: 0px;
+    --padding-end: 0px;
+    font-size: 0.96rem;
+    font-weight: 600;
+
+    &::part(icon) {
+      position: absolute;
+      inset-inline-end: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      margin: 0;
+    }
+  }
+}
+
 .aList ion-item.statusSummaryItem {
   --padding-top: 12px;
   --padding-bottom: 12px;
@@ -1030,6 +1126,143 @@ body.dark {
   overflow-wrap: break-word;
 }
 
+.openingBalancesEditorCard {
+  width: 100%;
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  transition: opacity 0.15s ease;
+
+  &.obLoading {
+    opacity: 0.55;
+    pointer-events: none;
+  }
+
+  .obEditorHeader {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+
+    h3 {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 700;
+      color: var(--text-dark, #0f172a);
+    }
+
+    p {
+      margin: 2px 0 0 0;
+      font-size: 0.8rem;
+      color: var(--text-medium, #64748b);
+    }
+  }
+
+  .obEditorGrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+
+  .obEditorField {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: var(--ion-color-step-50, #f8fafc);
+
+    .obFieldLabelRow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+
+      label {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--text-medium, #475569);
+      }
+
+      .obResetLinkBtn {
+        background: transparent;
+        border: none;
+        padding: 0;
+        font-size: 0.74rem;
+        font-weight: 600;
+        color: var(--ion-color-primary, #00aeef);
+        cursor: pointer;
+
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+    }
+
+    .obEurPairRow {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .obComputedHint {
+      font-size: 0.74rem;
+      color: var(--text-medium, #64748b);
+    }
+  }
+
+  .obNumInput,
+  .obTextInput {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: var(--ion-background-color, #ffffff);
+    color: var(--text-dark, #0f172a);
+    font-size: 0.88rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+
+    &:disabled {
+      opacity: 0.65;
+      cursor: not-allowed;
+    }
+  }
+
+  .obEditorFooter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(148, 163, 184, 0.25);
+
+    .obTotalSummary {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+      font-size: 0.9rem;
+
+      strong {
+        font-size: 1.05rem;
+        color: var(--ion-color-primary, #00aeef);
+        font-variant-numeric: tabular-nums;
+      }
+    }
+
+    .obEditorActions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+  }
+}
+
 .closedYearFilesList {
   margin-top: 8px;
   display: flex;
@@ -1071,6 +1304,14 @@ body.dark {
       }
     }
 
+    &.chip-audit-archive {
+      background: rgba(99, 102, 241, 0.12);
+
+      a {
+        color: #4f46e5;
+      }
+    }
+
     .closedYearFileRemoveBtn {
       background: transparent;
       border: none;
@@ -1100,6 +1341,32 @@ body.dark {
 
     &.chip-resolution a {
       color: #34d399;
+    }
+
+    &.chip-audit-archive a {
+      color: #a5b4fc;
+    }
+  }
+
+  .openingBalancesEditorCard {
+    .obEditorHeader h3 {
+      color: #f8fafc;
+    }
+
+    .obEditorField {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.12);
+
+      .obFieldLabelRow label {
+        color: #cbd5e1;
+      }
+    }
+
+    .obNumInput,
+    .obTextInput {
+      background: rgba(15, 23, 42, 0.7);
+      border-color: rgba(255, 255, 255, 0.16);
+      color: #f8fafc;
     }
   }
 }
@@ -1883,6 +2150,562 @@ body.dark {
 
     .reminderPreviewPre {
       color: #f1f5f9;
+    }
+  }
+
+  .presetListItem.presetDisabled {
+    opacity: 0.6;
+  }
+
+  .presetRulesSummary {
+    color: #94a3b8;
+  }
+}
+
+.presetEmptyItem {
+  ion-label {
+    color: var(--text-medium);
+    font-size: 0.9rem;
+  }
+}
+
+.presetListItem {
+  &.presetDisabled {
+    opacity: 0.68;
+  }
+
+  .presetTitleRow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  .presetTitle {
+    font-weight: 600;
+    color: var(--text-dark);
+  }
+
+  .presetBadge {
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 3px 7px;
+  }
+
+  .presetMeta {
+    font-size: 0.78rem;
+    color: var(--text-medium);
+    margin: 2px 0 0;
+  }
+
+  .presetRulesSummary {
+    font-size: 0.75rem;
+    font-family: monospace;
+    color: var(--text-medium);
+    margin: 3px 0 0;
+    overflow-wrap: anywhere;
+  }
+
+  .presetActions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+
+    @media (max-width: 520px) {
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 0;
+    }
+  }
+}
+
+/* ============================================================================
+ * OVERVIEW HUB (MAIN MENU)
+ * ========================================================================== */
+.configOverviewWrap {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.overviewHero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+
+  .overviewHeroText {
+    h1 {
+      margin: 0;
+      font-size: 1.42rem;
+      font-weight: 800;
+      color: var(--text-dark, #0f172a);
+      letter-spacing: -0.02em;
+    }
+
+    p {
+      margin: 4px 0 0;
+      font-size: 0.88rem;
+      color: var(--text-medium, #64748b);
+    }
+  }
+
+  .overviewSearchBox {
+    position: relative;
+    width: 100%;
+    max-width: 390px;
+
+    @media (max-width: 720px) {
+      max-width: 100%;
+    }
+
+    .searchIcon {
+      position: absolute;
+      left: 12px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 1.05rem;
+      color: var(--text-medium, #64748b);
+      pointer-events: none;
+    }
+
+    .overviewSearchInput {
+      width: 100%;
+      height: 42px;
+      padding: 0 36px 0 38px;
+      border-radius: 11px;
+      border: 1px solid var(--border-color, #e2e8f0);
+      background: var(--bg-card, #ffffff);
+      color: var(--text-dark, #0f172a);
+      font-size: 0.88rem;
+      outline: none;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+      &:focus {
+        border-color: var(--ion-color-primary, #00aeef);
+        box-shadow: 0 0 0 3px rgba(0, 174, 239, 0.16);
+      }
+    }
+
+    .overviewClearBtn {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: transparent;
+      color: var(--text-medium, #64748b);
+      font-size: 1.15rem;
+      padding: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+
+      &:hover {
+        color: var(--text-dark, #0f172a);
+      }
+    }
+  }
+}
+
+.overviewLockBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 20px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #b45309;
+  font-size: 0.86rem;
+
+  .overviewLockBannerBody {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    ion-icon {
+      font-size: 1.25rem;
+      flex-shrink: 0;
+    }
+
+    > div {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      align-items: baseline;
+    }
+  }
+
+  .overviewLockActionBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid currentColor;
+    background: transparent;
+    color: inherit;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+}
+
+.overviewShortcutsCard {
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 22px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+
+  .overviewShortcutsTitle {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-medium, #64748b);
+    margin-bottom: 8px;
+  }
+
+  .overviewShortcutsRow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .overviewShortcutChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid rgba(0, 174, 239, 0.35);
+    background: rgba(0, 174, 239, 0.08);
+    color: #0284c7;
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 0.79rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+
+    &:hover {
+      background: rgba(0, 174, 239, 0.16);
+    }
+
+    ion-icon {
+      font-size: 0.85rem;
+    }
+  }
+}
+
+.overviewGroupSection {
+  margin-bottom: 26px;
+
+  .overviewGroupHeader {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+
+    h2 {
+      margin: 0;
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-medium, #64748b);
+      white-space: nowrap;
+    }
+
+    .overviewGroupLine {
+      flex: 1;
+      height: 1px;
+      background: var(--border-color, #e2e8f0);
+    }
+  }
+}
+
+.overviewTilesGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+
+  @media (max-width: 960px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 620px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.overviewTileCard {
+  text-align: left;
+  font-family: inherit;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    transform: translateY(-2px);
+    border-color: var(--ion-color-primary, #00aeef);
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+
+    .overviewTileChevron {
+      opacity: 1;
+      transform: translateX(2px);
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
+
+  .overviewTileTop {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .overviewTileIconBox {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+
+    ion-icon {
+      font-size: 1.25rem;
+    }
+
+    &.tone-cyan {
+      background: rgba(0, 174, 239, 0.12);
+      color: #0284c7;
+    }
+
+    &.tone-indigo {
+      background: rgba(99, 102, 241, 0.12);
+      color: #4f46e5;
+    }
+
+    &.tone-amber {
+      background: rgba(245, 158, 11, 0.14);
+      color: #d97706;
+    }
+
+    &.tone-emerald {
+      background: rgba(22, 163, 74, 0.12);
+      color: #15803d;
+    }
+
+    &.tone-pink {
+      background: rgba(236, 72, 153, 0.12);
+      color: #db2777;
+    }
+
+    &.tone-slate {
+      background: rgba(100, 116, 139, 0.14);
+      color: #475569;
+    }
+  }
+
+  .overviewTileChevron {
+    font-size: 1.05rem;
+    color: var(--text-medium, #64748b);
+    opacity: 0.6;
+    transition: transform 0.15s ease, opacity 0.15s ease, color 0.15s ease;
+  }
+
+  .overviewTileBody {
+    h3 {
+      margin: 0;
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: var(--text-dark, #0f172a);
+    }
+
+    p {
+      margin: 4px 0 0;
+      font-size: 0.81rem;
+      line-height: 1.4;
+      color: var(--text-medium, #64748b);
+    }
+  }
+
+  .overviewPillsRow {
+    margin-top: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+  }
+
+  .overviewPill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    background: var(--bg-body, #f8fafc);
+    border: 1px solid var(--border-color, #e2e8f0);
+    color: var(--text-medium, #64748b);
+
+    &.pill-ok {
+      background: rgba(22, 163, 74, 0.1);
+      border-color: rgba(22, 163, 74, 0.3);
+      color: #15803d;
+    }
+
+    &.pill-warn {
+      background: rgba(245, 158, 11, 0.12);
+      border-color: rgba(245, 158, 11, 0.35);
+      color: #b45309;
+    }
+
+    &.pill-info {
+      background: rgba(0, 174, 239, 0.1);
+      border-color: rgba(0, 174, 239, 0.3);
+      color: #0284c7;
+    }
+  }
+}
+
+.overviewEmptySearch {
+  text-align: center;
+  padding: 36px 16px;
+  background: var(--bg-card, #ffffff);
+  border: 1px dashed var(--border-color, #cbd5e1);
+  border-radius: 14px;
+  color: var(--text-medium, #64748b);
+
+  ion-icon {
+    font-size: 2rem;
+    opacity: 0.6;
+    margin-bottom: 8px;
+  }
+
+  p {
+    margin: 0 0 12px;
+    font-size: 0.9rem;
+  }
+
+  .overviewResetSearchBtn {
+    border: 1px solid var(--border-color, #cbd5e1);
+    background: var(--bg-body, #f8fafc);
+    color: var(--text-dark, #0f172a);
+    padding: 7px 14px;
+    border-radius: 8px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--ion-color-primary, #00aeef);
+      color: var(--ion-color-primary, #00aeef);
+    }
+  }
+}
+
+.cfgAnchorHighlighted {
+  border-radius: 12px;
+  animation: cfgHighlightPulse 1.8s ease;
+}
+
+@keyframes cfgHighlightPulse {
+  0% {
+    box-shadow: 0 0 0 3px rgba(0, 174, 239, 0.45);
+    background-color: rgba(0, 174, 239, 0.08);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 174, 239, 0);
+    background-color: transparent;
+  }
+}
+
+:host-context(body.dark),
+body.dark {
+  .overviewHero .overviewSearchBox .overviewSearchInput,
+  .overviewShortcutsCard,
+  .overviewTileCard,
+  .overviewEmptySearch {
+    background: var(--ion-card-background, #1e293b);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .overviewHero .overviewHeroText h1,
+  .overviewHero .overviewSearchBox .overviewSearchInput,
+  .overviewTileCard .overviewTileBody h3,
+  .overviewEmptySearch .overviewResetSearchBtn {
+    color: #f1f5f9;
+  }
+
+  .overviewEmptySearch .overviewResetSearchBtn {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: rgba(255, 255, 255, 0.16);
+  }
+
+  .overviewGroupSection .overviewGroupHeader .overviewGroupLine {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .overviewShortcutsCard .overviewShortcutChip {
+    background: rgba(0, 174, 239, 0.16);
+    color: #38bdf8;
+  }
+
+  .overviewLockBanner {
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.14);
+  }
+
+  .overviewTileCard {
+    .overviewTileIconBox {
+      &.tone-cyan { color: #38bdf8; }
+      &.tone-indigo { color: #818cf8; }
+      &.tone-amber { color: #fbbf24; }
+      &.tone-emerald { color: #4ade80; }
+      &.tone-pink { color: #f472b6; }
+      &.tone-slate { color: #cbd5e1; }
+    }
+
+    .overviewPill {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.12);
+      color: #cbd5e1;
+
+      &.pill-ok {
+        background: rgba(74, 222, 128, 0.14);
+        border-color: rgba(74, 222, 128, 0.3);
+        color: #4ade80;
+      }
+
+      &.pill-warn {
+        background: rgba(251, 191, 36, 0.14);
+        border-color: rgba(251, 191, 36, 0.35);
+        color: #fbbf24;
+      }
+
+      &.pill-info {
+        background: rgba(56, 189, 248, 0.14);
+        border-color: rgba(56, 189, 248, 0.35);
+        color: #38bdf8;
+      }
     }
   }
 }

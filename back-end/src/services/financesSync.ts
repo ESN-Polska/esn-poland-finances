@@ -15,13 +15,17 @@ import { Configurations } from '../models/configurations.model';
 import { BankTransactionRecord, TransactionSettlement } from '../models/cashflow-transaction.model';
 import { FiscalDailyReport, FiscalMonthlyReport } from '../models/fiscal-report.model';
 import {
+  AdvanceDelegationSummary,
   AdvanceDocumentSummary,
   AdvanceRecord,
   DelegationDocumentSummary,
   DelegationRecord,
   DocumentCompensationRecord,
+  GrantRecord,
   getCompensationEffectiveDate
 } from '../models/subledgers.model';
+import { GrantCurrency } from '../models/grant-execution.util';
+import { querySubledgersByType } from '../utils/ddbHelpers';
 import { assertYearOpenForMutation } from './closedYearGuard';
 
 export interface FinancesSyncTables {
@@ -567,6 +571,7 @@ export async function syncTransactionToTargets(
           Math.abs(adv.remainingBalance) <= 0.005;
         if (!isExactZero) {
           adv.isSettled = false;
+          adv.settledDate = '';
         }
       }
     }
@@ -779,6 +784,84 @@ export async function syncTransactionToTargets(
       TableName: tables.transactions,
       Item: JSON.parse(JSON.stringify(refreshedOther))
     });
+  }
+
+  // 6. Sync Open Grants (payoutTxLinks): prune deleted transaction links or keep txAmount/currency fresh
+  const txRemoved = Boolean(prevTx && !nextTx);
+  const txFinancialsChanged = Boolean(
+    prevTx &&
+      nextTx &&
+      (Math.abs((Number(prevTx.amount) || 0) - (Number(nextTx.amount) || 0)) > 0.005 ||
+        String(prevTx.currency || 'PLN').toUpperCase() !== String(nextTx.currency || 'PLN').toUpperCase() ||
+        Math.abs((Number(prevTx.exchangeRate) || 0) - (Number(nextTx.exchangeRate) || 0)) > 0.00005)
+  );
+  if ((txRemoved || txFinancialsChanged) && tables.subledgers && typeof (ddb as any).query === 'function') {
+    const rawGrants = await querySubledgersByType(ddb, tables.subledgers, 'grants').catch(() => []);
+    for (const rawGrant of rawGrants || []) {
+      const links = Array.isArray(rawGrant?.payoutTxLinks) ? rawGrant.payoutTxLinks : [];
+      if (!links.some((l: any) => l?.txId === txId)) continue;
+      const grant = new GrantRecord(rawGrant);
+      if (grant.status === 'SETTLED') continue;
+      const grantEndYr = Number(String(grant.endDate || '').substring(0, 4)) || grant.year;
+      const maxGrantYr = Math.max(Number(grant.year) || 0, grantEndYr || 0);
+      if (maxGrantYr > 0 && configs?.isYearClosed?.(maxGrantYr)) continue;
+
+      let nextLinks = grant.payoutTxLinks;
+      if (!nextTx) {
+        nextLinks = grant.payoutTxLinks.filter((l) => l.txId !== txId);
+      } else {
+        const nextTxCurr: GrantCurrency = String(nextTx.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+        const nextTxAmt = round2(Number(nextTx.amount) || 0);
+        nextLinks = grant.payoutTxLinks.map((l) => {
+          if (l.txId !== txId) return l;
+          const prevTxAmt = round2(Number(l.txAmount ?? prevTx?.amount) || 0);
+          const nextLink = {
+            ...l,
+            txAmount: nextTxAmt,
+            txCurrency: nextTxCurr
+          };
+          if (nextTxCurr === grant.currency) {
+            delete nextLink.exchangeRate;
+            delete nextLink.exchangeDate;
+            delete nextLink.manualExchangeRate;
+            if (Math.abs((Number(l.amount) || 0) - prevTxAmt) <= 0.01) {
+              nextLink.amount = nextTxAmt;
+            }
+          } else if (nextLink.exchangeRate && nextLink.exchangeRate > 0) {
+            if (!nextLink.manualExchangeRate && nextTx.exchangeRate && nextTx.exchangeRate > 0) {
+              nextLink.exchangeRate = nextTx.exchangeRate;
+              nextLink.exchangeDate = nextTx.exchangeDate;
+            }
+            nextLink.amount =
+              nextTxCurr === 'EUR' && grant.currency === 'PLN'
+                ? round2(nextTxAmt * nextLink.exchangeRate)
+                : round2(nextTxAmt / nextLink.exchangeRate);
+          }
+          return nextLink;
+        });
+      }
+
+      const plainGrant: any = {
+        ...JSON.parse(JSON.stringify(grant)),
+        payoutTxLinks: nextLinks,
+        subledgerType: 'grants',
+        updatedAt: new Date().toISOString()
+      };
+      delete plainGrant.payoutTxSummaries;
+      delete plainGrant.linkedCosts;
+      delete plainGrant.linkedDocumentsCount;
+      delete plainGrant.linkedDelegationsCount;
+      delete plainGrant.totalFromGrantExecuted;
+      delete plainGrant.totalOwnFundsExecuted;
+      delete plainGrant.totalReceivedPayouts;
+      for (const bi of plainGrant.budgetItems || []) {
+        delete bi.fromGrantExecuted;
+        delete bi.ownFundsExecuted;
+        delete bi.totalExecuted;
+        delete bi.remainingGrantPlanned;
+      }
+      await ddb.put({ TableName: tables.subledgers, Item: plainGrant });
+    }
   }
 }
 
@@ -1061,6 +1144,66 @@ async function queryDocumentsMapForYears(
   return docMap;
 }
 
+async function queryDelegationsMapForYears(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  years: Array<number | undefined>
+): Promise<Map<string, DelegationRecord>> {
+  const uniqueYears = Array.from(
+    new Set(years.filter((y): y is number => typeof y === 'number' && !isNaN(y) && y > 1990))
+  );
+  const yearQueries = await Promise.all(
+    uniqueYears.map((yr) =>
+      ddb
+        .query({
+          TableName: tables.subledgers,
+          IndexName: 'byYearType',
+          KeyConditionExpression: '#yr = :year AND #tp = :type',
+          ExpressionAttributeNames: { '#yr': 'year', '#tp': 'subledgerType' },
+          ExpressionAttributeValues: { ':year': yr, ':type': 'delegations' }
+        })
+        .catch(() => [])
+    )
+  );
+
+  const delMap = new Map<string, DelegationRecord>();
+  for (const rawList of yearQueries) {
+    for (const rawDel of rawList || []) {
+      if (!rawDel?.id || delMap.has(rawDel.id)) continue;
+      delMap.set(rawDel.id, new DelegationRecord(rawDel));
+    }
+  }
+  return delMap;
+}
+
+function getDelegationEffectiveDate(d: DelegationRecord): string {
+  return (d.settledDate || d.receivedDate || '').substring(0, 10);
+}
+
+function getDelegationTotalAmount(d: DelegationRecord): number {
+  return round2(Number(d.totalSettledAmount || d.requestedTotalAmount) || 0);
+}
+
+function buildAdvanceDelegationSummary(
+  d: DelegationRecord,
+  allocatedAmount: number
+): AdvanceDelegationSummary {
+  const receivedDate = (d.receivedDate || '').substring(0, 10);
+  return {
+    id: d.id,
+    sequenceNumber: d.sequenceNumber || d.id,
+    recipientName: d.recipientName || '',
+    purpose: d.purpose || d.destination || '',
+    date: getDelegationEffectiveDate(d),
+    ...(receivedDate ? { receivedDate } : {}),
+    costsAmount: round2(Number(d.costsAmount) || 0),
+    diemAmount: round2(Number(d.diemAmount) || 0),
+    totalAmount: getDelegationTotalAmount(d),
+    currency: 'PLN',
+    allocatedAmount: round2(allocatedAmount)
+  };
+}
+
 function buildSubledgerDocumentSummary(
   d: DocumentRecord,
   allocatedAmount: number = Number(d.grossAmount) || 0
@@ -1068,18 +1211,75 @@ function buildSubledgerDocumentSummary(
   return {
     id: d.id,
     invoiceNumber: d.invoiceNumber || d.ksefNumber || d.id,
+    ...(d.ksefNumber ? { ksefNumber: d.ksefNumber } : {}),
     issuedBy: d.issuedBy || '',
+    ...(d.issuedByTaxId ? { issuedByTaxId: d.issuedByTaxId } : {}),
     issuedOn: d.issuedOn || '',
     grossAmount: Number(d.grossAmount) || 0,
     netAmount: Number(d.netAmount) || 0,
     currency: d.currency || 'PLN',
-    allocatedAmount: round2(allocatedAmount)
+    allocatedAmount: round2(allocatedAmount),
+    ...(Number(d.exchangeRate) > 0 ? { exchangeRate: Number(d.exchangeRate) } : {}),
+    ...(d.exchangeDate ? { exchangeDate: String(d.exchangeDate).substring(0, 10) } : {})
   };
 }
 
+async function recomputeAdvanceById(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  advId: string,
+  extraYears: Array<number | undefined>,
+  configs?: { isYearClosed?: (yr: number) => boolean }
+): Promise<void> {
+  const rawAdv = await ddb.get({ TableName: tables.subledgers, Key: { id: advId } }).catch(() => null);
+  if (!rawAdv || rawAdv.subledgerType !== 'advances') return;
+  if (rawAdv.year && configs?.isYearClosed?.(Number(rawAdv.year))) return;
+
+  const adv = new AdvanceRecord(rawAdv);
+  let fallbackRate = 1;
+  if (tables.budgets && adv.year) {
+    const budgetRaw = await ddb.get({ TableName: tables.budgets, Key: { year: adv.year } }).catch(() => null);
+    fallbackRate = Number(budgetRaw?.openingBalances?.eurExchangeRate) || 1;
+  }
+
+  const years = [adv.year - 1, adv.year, adv.year + 1, ...extraYears];
+  const [docMap, delMap] = await Promise.all([
+    queryDocumentsMapForYears(ddb, tables, years),
+    queryDelegationsMapForYears(ddb, tables, years)
+  ]);
+
+  const matchedDocs = Array.from(docMap.values())
+    .filter(
+      (d) =>
+        d.status !== 'CANCELLED' &&
+        d.status !== 'DRAFT' &&
+        d.paymentOrigin === 'ADVANCE' &&
+        (d.linkedAdvanceId === advId || d.advanceId === advId)
+    )
+    .sort((a, b) => (b.issuedOn || '').localeCompare(a.issuedOn || ''));
+
+  const matchedDelegations = Array.from(delMap.values())
+    .filter((d) => d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId === advId)
+    .sort((a, b) => getDelegationEffectiveDate(b).localeCompare(getDelegationEffectiveDate(a)));
+
+  const recomputed = applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate, matchedDelegations);
+  const updatedAdv = {
+    ...rawAdv,
+    ...JSON.parse(JSON.stringify(recomputed)),
+    subledgerType: 'advances',
+    updatedAt: new Date().toISOString()
+  };
+
+  await ddb.put({
+    TableName: tables.subledgers,
+    Item: updatedAdv
+  });
+}
+
 /**
- * Recomputes settledDocumentIds, settledDocumentSummaries, usedGrossAmount, usedNetAmount,
- * remainingBalance, operationType, and isSettled on any AdvanceRecord referenced by prevDoc or nextDoc.
+ * Recomputes settledDocumentIds, settledDocumentSummaries, settledDelegationIds,
+ * settledDelegationSummaries, usedGrossAmount, usedNetAmount, remainingBalance,
+ * operationType, and isSettled on any AdvanceRecord referenced by prevDoc or nextDoc.
  */
 export async function syncDocumentToAdvances(
   ddb: DynamoDB,
@@ -1097,76 +1297,234 @@ export async function syncDocumentToAdvances(
   if (affectedAdvIds.size === 0) return;
 
   for (const advId of Array.from(affectedAdvIds)) {
-    const rawAdv = await ddb.get({ TableName: tables.subledgers, Key: { id: advId } }).catch(() => null);
-    if (!rawAdv || rawAdv.subledgerType !== 'advances') continue;
-    if (rawAdv.year && configs?.isYearClosed?.(Number(rawAdv.year))) continue;
+    await recomputeAdvanceById(ddb, tables, advId, [prevDoc?.year, nextDoc?.year], configs);
+  }
+}
 
-    const adv = new AdvanceRecord(rawAdv);
-    let fallbackRate = 1;
-    if (tables.budgets && adv.year) {
-      const budgetRaw = await ddb.get({ TableName: tables.budgets, Key: { year: adv.year } }).catch(() => null);
-      fallbackRate = Number(budgetRaw?.openingBalances?.eurExchangeRate) || 1;
+/**
+ * Recomputes settledDelegationIds, settledDelegationSummaries, settledDocumentIds,
+ * settledDocumentSummaries, usedGrossAmount, usedNetAmount, remainingBalance,
+ * operationType, and isSettled on any AdvanceRecord referenced by prevDel or nextDel.
+ */
+export async function syncDelegationToAdvances(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  prevDel: DelegationRecord | null,
+  nextDel: DelegationRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
+): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
+  const affectedAdvIds = new Set<string>();
+  const prevAdvId = prevDel?.paymentOrigin === 'ADVANCE' ? (prevDel.linkedAdvanceId || '') : '';
+  const nextAdvId = nextDel?.paymentOrigin === 'ADVANCE' ? (nextDel.linkedAdvanceId || '') : '';
+  if (prevAdvId) affectedAdvIds.add(prevAdvId);
+  if (nextAdvId) affectedAdvIds.add(nextAdvId);
+  if (affectedAdvIds.size === 0) return;
+
+  for (const advId of Array.from(affectedAdvIds)) {
+    await recomputeAdvanceById(ddb, tables, advId, [prevDel?.year, nextDel?.year], configs);
+  }
+}
+
+/**
+ * When an AdvanceRecord is deleted, resets any DelegationRecord referencing it
+ * back to TRANSACTIONS payment origin.
+ */
+export async function unlinkDeletedAdvanceFromDelegations(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  deletedAdv: AdvanceRecord | null,
+  configurations?: FinancesSyncConfigurationsInput
+): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
+  if (!deletedAdv?.id) return;
+  const advId = deletedAdv.id;
+  const delMap = await queryDelegationsMapForYears(ddb, tables, [
+    deletedAdv.year - 1,
+    deletedAdv.year,
+    deletedAdv.year + 1
+  ]);
+
+  const affectedDels = new Map<string, DelegationRecord>();
+  for (const id of deletedAdv.settledDelegationIds || []) {
+    const fromMap = delMap.get(id);
+    if (fromMap) {
+      affectedDels.set(id, fromMap);
+    } else {
+      const rawDel = await ddb.get({ TableName: tables.subledgers, Key: { id } }).catch(() => null);
+      if (rawDel && rawDel.subledgerType === 'delegations') {
+        affectedDels.set(id, new DelegationRecord(rawDel));
+      }
     }
+  }
+  for (const d of Array.from(delMap.values())) {
+    if (d.paymentOrigin === 'ADVANCE' && d.linkedAdvanceId === advId) {
+      affectedDels.set(d.id, d);
+    }
+  }
 
-    const docMap = await queryDocumentsMapForYears(ddb, tables, [
-      adv.year - 1,
-      adv.year,
-      adv.year + 1,
-      prevDoc?.year,
-      nextDoc?.year
-    ]);
+  for (const del of Array.from(affectedDels.values())) {
+    if (del.year && configs?.isYearClosed?.(Number(del.year))) continue;
+    if (del.paymentOrigin === 'ADVANCE' && del.linkedAdvanceId === advId) {
+      del.paymentOrigin = 'TRANSACTIONS';
+      del.linkedAdvanceId = '';
+      del.linkedAdvanceAmount = 0;
+      const rawExisting = await ddb.get({ TableName: tables.subledgers, Key: { id: del.id } }).catch(() => null);
+      if (!rawExisting || rawExisting.subledgerType !== 'delegations') continue;
+      const updatedDel: any = {
+        ...rawExisting,
+        paymentOrigin: 'TRANSACTIONS',
+        linkedAdvanceId: '',
+        linkedAdvanceAmount: 0,
+        subledgerType: 'delegations',
+        updatedAt: new Date().toISOString()
+      };
+      delete updatedDel.linkedAdvanceSummary;
+      await ddb.put({
+        TableName: tables.subledgers,
+        Item: updatedDel
+      });
+    }
+  }
+}
 
-    const matchedDocs = Array.from(docMap.values())
-      .filter(
-        (d) =>
-          d.status !== 'CANCELLED' &&
-          d.status !== 'DRAFT' &&
-          d.paymentOrigin === 'ADVANCE' &&
-          (d.linkedAdvanceId === advId || d.advanceId === advId)
-      )
-      .sort((a, b) => (b.issuedOn || '').localeCompare(a.issuedOn || ''));
-
-    const recomputed = applyDocsSummaryToAdvance(adv, matchedDocs, fallbackRate);
-    const updatedAdv = {
-      ...rawAdv,
-      ...JSON.parse(JSON.stringify(recomputed)),
-      subledgerType: 'advances',
-      updatedAt: new Date().toISOString()
-    };
-
-    await ddb.put({
-      TableName: tables.subledgers,
-      Item: updatedAdv
+/**
+ * When an AdvanceRecord is deleted, resets any DocumentRecord referencing it
+ * back to TRANSACTIONS payment origin and recomputes its payment state.
+ */
+export async function unlinkDeletedAdvanceFromDocuments(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  deletedAdv: AdvanceRecord | null,
+  configurations?: FinancesSyncConfigurationsInput,
+  extraYears: Array<number | undefined> = []
+): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
+  if (!deletedAdv?.id) return;
+  const advId = deletedAdv.id;
+  const summaryYears = (deletedAdv.settledDocumentSummaries || [])
+    .map((s) => {
+      const m = String(s?.issuedOn || '').match(/^(\d{4})-/);
+      return m ? parseInt(m[1], 10) : undefined;
     });
+  const docMap = await queryDocumentsMapForYears(ddb, tables, [
+    deletedAdv.year - 1,
+    deletedAdv.year,
+    deletedAdv.year + 1,
+    ...summaryYears,
+    ...extraYears
+  ]);
+
+  const affectedDocs = new Map<string, DocumentRecord>();
+  for (const id of deletedAdv.settledDocumentIds || []) {
+    const fromMap = docMap.get(id);
+    if (fromMap) {
+      affectedDocs.set(id, fromMap);
+    } else {
+      const rawDoc = await ddb.get({ TableName: tables.documents, Key: { id } }).catch(() => null);
+      if (rawDoc) affectedDocs.set(id, new DocumentRecord(rawDoc));
+    }
+  }
+  for (const d of Array.from(docMap.values())) {
+    if (
+      d.paymentOrigin === 'ADVANCE' &&
+      (d.linkedAdvanceId === advId || d.advanceId === advId)
+    ) {
+      affectedDocs.set(d.id, d);
+    }
+  }
+
+  const affectedGroupSeeds = new Set<string>();
+  const nowIso = new Date().toISOString();
+  for (const doc of Array.from(affectedDocs.values())) {
+    if (doc.year && configs?.isYearClosed?.(Number(doc.year))) continue;
+    if (
+      doc.paymentOrigin === 'ADVANCE' &&
+      (doc.linkedAdvanceId === advId || doc.advanceId === advId)
+    ) {
+      doc.paymentOrigin = 'TRANSACTIONS';
+      doc.advanceId = '';
+      doc.linkedAdvanceId = '';
+      doc.linkedAdvanceAmount = 0;
+      recomputeDocumentPaymentState(doc);
+      doc.updatedAt = nowIso;
+      await ddb.put({
+        TableName: tables.documents,
+        Item: sanitizeDocumentRecordForDynamo(JSON.parse(JSON.stringify(doc)))
+      });
+      if (doc.correctionGroupId || (doc.documentRelations || []).some((r) => r.role !== 'REFERENCE')) {
+        affectedGroupSeeds.add(doc.id);
+      }
+    }
+  }
+
+  if (affectedGroupSeeds.size > 0) {
+    await recomputeCorrectionGroupsForSeeds(
+      ddb,
+      tables,
+      Array.from(affectedGroupSeeds),
+      undefined,
+      configs as Configurations | undefined
+    );
   }
 }
 
 export function applyDocsSummaryToAdvance(
   adv: AdvanceRecord,
   matchedDocs: DocumentRecord[],
-  fallbackEurRate: number = 1
+  fallbackEurRate: number = 1,
+  matchedDelegations: DelegationRecord[] = []
 ): AdvanceRecord {
   let usedGross = 0;
   let usedNet = 0;
   const summaries: AdvanceDocumentSummary[] = [];
 
+  const advCurr = (adv.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+  const safeFallbackRate = Number(fallbackEurRate) > 0 ? Number(fallbackEurRate) : 1;
+
   for (const d of matchedDocs) {
-    const rate = (d.currency || 'PLN').toUpperCase() === 'EUR' ? (Number(d.exchangeRate) || fallbackEurRate) : 1;
+    const docCurr = (d.currency || 'PLN').toUpperCase() === 'EUR' ? 'EUR' : 'PLN';
+    const docRate = Number(d.exchangeRate) > 0 ? Number(d.exchangeRate) : safeFallbackRate;
+    // Express allocated document amounts in the advance's own currency:
+    // - PLN advance: PLN docs 1:1, EUR docs multiplied by PLN/EUR rate
+    // - EUR advance: EUR docs 1:1, PLN docs divided by PLN/EUR rate
+    const factor =
+      advCurr === docCurr
+        ? 1
+        : advCurr === 'PLN'
+          ? docRate
+          : docRate > 0
+            ? 1 / docRate
+            : 1;
     const compAmt = Number(d.compensatedAmount) || 0;
+    const remainingAfterComp = Math.max(0, round2((Number(d.grossAmount) || 0) - compAmt));
+    const explicitAlloc = Number(d.linkedAdvanceAmount) || 0;
     const rawAlloc =
-      compAmt > 0
-        ? d.linkedAdvanceAmount !== undefined && Number(d.linkedAdvanceAmount) > 0
-          ? Math.min(Number(d.linkedAdvanceAmount), Math.max(0, round2(d.grossAmount - compAmt)))
-          : Math.max(0, round2(d.grossAmount - compAmt))
-        : Number(d.linkedAdvanceAmount) || Number(d.grossAmount) || 0;
+      explicitAlloc > 0
+        ? Math.min(round2(explicitAlloc), remainingAfterComp)
+        : remainingAfterComp;
     const allocOrig = rawAlloc;
     const netOrig =
       d.grossAmount > 0 ? round2((allocOrig / d.grossAmount) * (Number(d.netAmount) || 0)) : Number(d.netAmount) || 0;
 
-    usedGross = round2(usedGross + round2(allocOrig * rate));
-    usedNet = round2(usedNet + round2(netOrig * rate));
+    usedGross = round2(usedGross + round2(allocOrig * factor));
+    usedNet = round2(usedNet + round2(netOrig * factor));
 
     summaries.push(buildSubledgerDocumentSummary(d, allocOrig));
+  }
+
+  // Delegations are PLN-only and may only link to PLN advances (no VAT: gross === net).
+  const isPlnAdvance = (adv.currency || 'PLN').toUpperCase() === 'PLN';
+  const delSummaries: AdvanceDelegationSummary[] = [];
+  if (isPlnAdvance) {
+    for (const del of matchedDelegations || []) {
+      const delTotal = getDelegationTotalAmount(del);
+      const rawAlloc = Number(del.linkedAdvanceAmount) || 0;
+      const allocPln = rawAlloc > 0 ? Math.min(round2(rawAlloc), delTotal) : delTotal;
+      usedGross = round2(usedGross + allocPln);
+      usedNet = round2(usedNet + allocPln);
+      delSummaries.push(buildAdvanceDelegationSummary(del, allocPln));
+    }
   }
 
   const remaining = round2((Number(adv.payoutGrossAmount) || 0) - usedGross);
@@ -1175,6 +1533,8 @@ export function applyDocsSummaryToAdvance(
 
   adv.settledDocumentIds = matchedDocs.map((d) => d.id);
   adv.settledDocumentSummaries = summaries;
+  adv.settledDelegationIds = isPlnAdvance ? (matchedDelegations || []).map((d) => d.id) : [];
+  adv.settledDelegationSummaries = delSummaries;
   adv.usedGrossAmount = usedGross;
   adv.usedNetAmount = usedNet;
   adv.remainingBalance = remaining;
@@ -1183,7 +1543,7 @@ export function applyDocsSummaryToAdvance(
   if (isExactZero || hasSettlementTx) {
     adv.isSettled = true;
   } else if (!hasSettlementTx && adv.isSettled && Math.abs(remaining) > 0.005) {
-    // Re-open if an exact-zero advance had its documents edited and has no manual settlement tx
+    // Re-open if an exact-zero advance had its documents/delegations edited and has no manual settlement tx
     adv.isSettled = Boolean(adv.settledDate);
   } else {
     adv.isSettled = Boolean(adv.isSettled);

@@ -10,6 +10,31 @@ import {
 } from '@models/annual-budget.model';
 import { FinancesStateService } from './finances-state.service';
 import { FinancesService } from './finances.service';
+import { Currency, FinancialRequest } from '@models/financial-request.model';
+
+export interface AdvancePrefillPayload {
+  sourceRequestId?: string;
+  recipientName?: string;
+  recipientUserId?: string;
+  recipientEmail?: string;
+  iban?: string;
+  swiftBic?: string;
+  explanationAndBudget?: string;
+  currency?: Currency;
+  payoutGrossAmount?: number;
+}
+
+export interface DelegationPrefillPayload {
+  sourceRequestId?: string;
+  receivedDate?: string;
+  recipientName?: string;
+  recipientRole?: string;
+  recipientUserId?: string;
+  recipientEmail?: string;
+  iban?: string;
+  purpose?: string;
+  costsAmount?: number;
+}
 
 export interface JumpTarget {
   subtab: string;
@@ -20,6 +45,8 @@ export interface JumpTarget {
   openEditor?: boolean;
   filters?: Record<string, any>;
   resetFilters?: boolean;
+  prefillAdvance?: AdvancePrefillPayload;
+  prefillDelegation?: DelegationPrefillPayload;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -79,6 +106,50 @@ export class FinancesNavigationService {
         code: target.code || null
       },
       queryParamsHandling: 'merge'
+    });
+  }
+
+  public jumpToCreateAdvanceFromRequest(req: FinancialRequest): void {
+    const year = Number(req.year) || new Date().getFullYear();
+    const isEur = req.currency === 'EUR';
+    const prefillAdvance: AdvancePrefillPayload = {
+      sourceRequestId: req.requestId,
+      recipientName: isEur
+        ? (req.accountHolderNameEUR || req.accountHolderName || req.userDisplayName || '')
+        : (req.accountHolderName || req.userDisplayName || ''),
+      recipientUserId: req.userId || '',
+      recipientEmail: (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase() || undefined,
+      iban: isEur ? (req.ibanEUR || req.iban || '') : (req.iban || ''),
+      swiftBic: isEur ? (req.swiftBicEUR || req.swiftBic || '') : (req.swiftBic || ''),
+      explanationAndBudget: req.explanationAndBudget || req.generalExplanation || '',
+      currency: isEur ? 'EUR' : 'PLN',
+      payoutGrossAmount: Number(req.requestedAmountPLN ?? req.totalGrossAmount) || undefined
+    };
+    this.jumpTo({
+      subtab: 'ADVANCES',
+      year,
+      prefillAdvance
+    });
+  }
+
+  public jumpToCreateDelegationFromRequest(req: FinancialRequest): void {
+    const year = Number(req.year) || new Date().getFullYear();
+    const submittedIso = String(req.submittedAt || req.createdAt || '').substring(0, 10);
+    const prefillDelegation: DelegationPrefillPayload = {
+      sourceRequestId: req.requestId,
+      receivedDate: /^\d{4}-\d{2}-\d{2}$/.test(submittedIso) ? submittedIso : undefined,
+      recipientName: req.accountHolderName || req.userDisplayName || '',
+      recipientRole: req.position || '',
+      recipientUserId: req.userId || '',
+      recipientEmail: (req.userNotificationEmail || req.userEmail || '').trim().toLowerCase() || undefined,
+      iban: req.iban || '',
+      purpose: req.generalExplanation || req.explanationAndBudget || '',
+      costsAmount: Number(req.delegationTotalAmount ?? req.totalGrossAmount) || undefined
+    };
+    this.jumpTo({
+      subtab: 'DELEGATIONS',
+      year,
+      prefillDelegation
     });
   }
 
@@ -255,6 +326,15 @@ export class FinancesNavigationService {
     });
   }
 
+  public jumpToGrant(grantId: string, year?: number, options?: { openEditor?: boolean }): void {
+    this.jumpTo({
+      subtab: 'GRANTS',
+      targetId: grantId,
+      year,
+      ...(options?.openEditor ? { openEditor: true } : {})
+    });
+  }
+
   public jumpToFiscal(reportId?: string, year?: number, options?: { openEditor?: boolean }): void {
     this.jumpTo({
       subtab: 'FISCAL',
@@ -294,6 +374,7 @@ export class FinancesNavigationService {
 
   public jumpToFilteredTransactions(
     filters: {
+      accountFilter?: 'BANK' | 'CASH' | 'ALL';
       currencyFilter?: 'ALL' | 'PLN' | 'EUR';
       settlementFilter?: 'ALL' | 'SETTLED' | 'UNSETTLED' | 'DISCREPANCY';
       flaggedOnly?: boolean;
@@ -305,6 +386,7 @@ export class FinancesNavigationService {
       year,
       resetFilters: true,
       filters: {
+        ...(filters.accountFilter ? { accountFilter: filters.accountFilter } : {}),
         currencyFilter: filters.currencyFilter || 'ALL',
         settlementFilter: filters.settlementFilter || 'ALL',
         flaggedOnly: Boolean(filters.flaggedOnly),

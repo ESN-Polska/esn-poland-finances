@@ -61,6 +61,7 @@
         <label class="fieldLabel">{{ 'FINANCES.TRANSFERS.COL_FROM' | translate }} *</label>
         <app-code-select
           [year]="year"
+          budgetLineType="EXPENSE"
           [disabled]="!canEdit"
           [(ngModel)]="fromBudgetCode"
           (codeSelected)="onFromCodeSelected($event)"
@@ -76,6 +77,7 @@
         <label class="fieldLabel">{{ 'FINANCES.TRANSFERS.COL_TO' | translate }} *</label>
         <app-code-select
           [year]="year"
+          budgetLineType="REVENUE"
           [disabled]="!canEdit"
           [(ngModel)]="toBudgetCode"
           (codeSelected)="onToCodeSelected($event)"

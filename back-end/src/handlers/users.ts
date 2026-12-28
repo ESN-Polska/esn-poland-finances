@@ -22,6 +22,7 @@ import {
   removeEmailFromBlockList
 } from './sesNotifications';
 import { logEntityChange, writeAuditLog } from '../services/auditLogService';
+import { logSesEmailSent } from '../services/sesEmailLogger';
 import { maskEmailAddress } from '../models/audit-log.model';
 
 const PROJECT = process.env.PROJECT || 'esn-poland-finances';
@@ -201,7 +202,7 @@ class UsersRC extends ResourceController {
         this.callerUser.hasPermission(AppPermission.REQUESTS.MANAGE) ||
         this.callerUser.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.PARENT) ||
-        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.MANAGE) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.SUB_BUDGETS)
     );
@@ -220,7 +221,7 @@ class UsersRC extends ResourceController {
         this.callerUser.hasPermission(AppPermission.REQUESTS.MANAGE) ||
         this.callerUser.hasPermission(AppPermission.REQUESTS.PAYOUTS) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.PARENT) ||
-        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW) ||
+        this.callerUser.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
         this.callerUser.hasPermission(AppPermission.FINANCES.MANAGE)
     );
   }
@@ -415,6 +416,23 @@ class UsersRC extends ResourceController {
         throw err;
       }
     }
+    await logSesEmailSent({
+      ddb,
+      ses,
+      stage: STAGE,
+      toAddresses: [targetEmail],
+      replyToAddresses: replyTo,
+      templateName,
+      templateData,
+      actor: this.callerUser,
+      entityType: 'USER',
+      entityId: userObj.userId,
+      entityLabel: userObj.getDisplayName() || userObj.userId,
+      action: 'SES_VERIFICATION_EMAIL_SENT',
+      status: 'SENT',
+      event: this.event,
+      logsConfig: this.configurations?.logsConfig
+    });
   }
 
   private async attachBlocklistStatus(sanitizedUser: any): Promise<any> {
@@ -538,8 +556,26 @@ class UsersRC extends ResourceController {
               recipient,
               userId: params.userRecord?.userId
             });
+            continue;
           }
         }
+        await logSesEmailSent({
+          ddb,
+          ses,
+          stage: STAGE,
+          toAddresses: [recipient],
+          replyToAddresses: replyTo,
+          templateName,
+          templateData,
+          actor: this.callerUser,
+          entityType: 'USER',
+          entityId: userObj.userId,
+          entityLabel: userObj.getDisplayName() || userObj.userId,
+          action: 'SES_EMAIL_CHANGED_NOTICE_SENT',
+          status: 'SENT',
+          event: this.event,
+          logsConfig: this.configurations?.logsConfig
+        });
       }
     } catch (err) {
       this.logger?.error?.('Failed to dispatch notification email change security notices', err, {

@@ -93,6 +93,41 @@ export class EmailTemplateComponent implements OnInit {
     const isGuest = this.resolvedTemplateType === EmailTemplateTypes.GUEST_INVITATION;
     const isVerification = this.resolvedTemplateType === EmailTemplateTypes.NOTIFICATION_EMAIL_VERIFICATION;
     const isEmailChanged = this.resolvedTemplateType === EmailTemplateTypes.NOTIFICATION_EMAIL_CHANGED;
+    const isAdvanceSettlement = String(this.resolvedTemplateType || '').startsWith('ADVANCE_SETTLEMENT_');
+    const isAdvanceReviewer = this.resolvedTemplateType === EmailTemplateTypes.ADVANCE_SETTLEMENT_SUBMITTED_REVIEWER;
+
+    if (isAdvanceSettlement) {
+      this.variables = [
+        { code: 'user', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.USER') },
+        { code: 'advanceNumber', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.ADVANCE_NUMBER') },
+        { code: 'amount', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.AMOUNT') }
+      ];
+      if (!isAdvanceReviewer) {
+        this.variables.push({ code: 'payoutDate', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.PAYOUT_DATE') });
+      }
+      this.variables.push(
+        { code: 'url', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.URL') },
+        { code: 'portalUrl', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.PORTAL_URL') }
+      );
+      if (isAdvanceReviewer) {
+        this.variables.push(
+          { code: 'submitterName', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.SUBMITTER_NAME') },
+          { code: 'summary', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.SUMMARY') }
+        );
+      } else {
+        this.variables.push(
+          { code: 'dueDate', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.DUE_DATE') },
+          { code: 'returnTransferTitle', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.RETURN_TRANSFER_TITLE') },
+          { code: 'message', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.MESSAGE') }
+        );
+      }
+      this.variables.push(
+        { code: 'appTitle', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_TITLE') },
+        { code: 'appOrganisation', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_ORGANISATION') },
+        { code: 'appLogo', description: this.translate.instant('EMAIL_TEMPLATE.VARIABLES.APP_LOGO') }
+      );
+      return;
+    }
 
     if (isVerification) {
       this.variables = [
@@ -237,6 +272,17 @@ export class EmailTemplateComponent implements OnInit {
       message: isEn ? 'Reviewer note or additional comments.' : 'Uwagi weryfikującego lub dodatkowe informacje.',
       requestId: '1/2026',
       status: isEn ? 'APPROVED' : 'ZATWIERDZONY',
+      hasPaymentConfirmation: 'true',
+      section: 'ESN Poland',
+      submitterName: this.app.currentUser?.getDisplayName() || (isEn ? 'John Smith' : 'Jan Kowalski'),
+      advanceNumber: '01/2026',
+      amount: '500.00 PLN',
+      payoutDate: '2026-01-15',
+      dueDate: '2026-02-15',
+      returnTransferTitle: isEn ? 'Advance return 01/2026' : 'Zwrot zaliczki 01/2026',
+      badgeText: isEn ? 'Settlement requested' : 'Prośba o rozliczenie',
+      headline: isEn ? 'Settle advance 01/2026' : 'Rozlicz zaliczkę 01/2026',
+      summary: isEn ? '2 item(s), 2 file(s)' : '2 poz., 2 plik(ów)',
       code: '482915',
       expiresInMinutes: '15',
       targetEmail: this.app.currentUser?.notificationEmail || this.app.currentUser?.email || 'jan.kowalski@example.com',

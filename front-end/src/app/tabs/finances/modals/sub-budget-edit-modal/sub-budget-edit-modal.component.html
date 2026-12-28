@@ -440,7 +440,7 @@
                 (mousedown)="addViewerUser(s)"
               >
                 <span class="suggestionName">{{ s.getDisplayName() }}</span>
-                <span class="suggestionHandle">@{{ s.preferredUsername || s.nickname || s.userId }}</span>
+                <span class="suggestionHandle">{{ s.preferredUsername || s.nickname || s.userId }}</span>
                 <span class="suggestionSection" *ngIf="s.section">{{ s.section }}</span>
               </div>
             </div>

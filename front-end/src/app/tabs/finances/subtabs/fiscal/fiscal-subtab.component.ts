@@ -237,14 +237,7 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
   }
 
   get canEdit(): boolean {
-    const user = this.app.currentUser;
-    if (!user) return false;
-    return (
-      user.isAdministrator ||
-      user.isManager ||
-      user.hasPermission(AppPermission.FINANCES.MANAGE) ||
-      user.hasPermission(AppPermission.FINANCES.PARENT)
-    );
+    return this.stateService.canEditSubtab('FISCAL');
   }
 
   get isArchived(): boolean {
@@ -396,10 +389,12 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     }
   }
 
-  exportFiscalMonth(format: 'CSV' | 'PDF'): void {
-    if (!this.stateService.canExport || !this.selectedMonthReport) return;
-    const m = this.selectedMonthReport;
+  async exportFiscalMonth(format: 'CSV' | 'PDF'): Promise<void> {
+    if (!this.stateService.canExportSubtab('FISCAL') || !this.selectedMonthReport) return;
     const isEn = this.app.currentLanguage === 'en';
+    const lang = isEn ? 'en' : 'pl';
+    if (format === 'PDF' && !(await this.app.ensureDocumentExportConfigured(lang))) return;
+    const m = this.selectedMonthReport;
     const monthLabel = m.getMonthName(this.app.currentLanguage);
     const rows = this.sortedDailyReports;
 
@@ -407,7 +402,9 @@ export class FiscalSubtabComponent implements OnInit, OnDestroy {
     const numberFormatMode = this.app.configurations?.financesConfig?.numberDisplayFormat || 'STANDARD';
     const opts = {
       title: `${this.translate.instant('FINANCES.PAGE_SECTIONS.FISCAL')} — ${monthLabel} ${m.year}`,
-      subtitle: this.app.getAppOrganisation(),
+      subtitle: format === 'PDF' ? this.app.getExportOrganisationWithNip(lang) : '',
+      footerOrgName: this.app.configurations?.exportFooterOrganisationName,
+      footerMode: this.app.getExportPdfFooterMode(),
       filenameBase: `fiscal_${m.year}_${String(m.monthNumber).padStart(2, '0')}`,
       rows,
       kpis: [

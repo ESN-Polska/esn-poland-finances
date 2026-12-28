@@ -289,7 +289,7 @@ export class BudgetExportModalComponent implements OnInit {
         if (sections !== null) {
           const sectionReservesOpeningPln = computeSectionReservesStartingBalance(yr, sections);
           exportBalances = {
-            ...(exportBalances || { bankPln: 0, bankEur: 0, bankEurInPln: 0, termDepositsPln: 0, totalFunds: 0 }),
+            ...(exportBalances || { bankPln: 0, bankEur: 0, bankEurInPln: 0, termDepositsPln: 0, cashDeskPln: 0, totalFunds: 0 }),
             sectionReservesOpeningPln
           };
         }

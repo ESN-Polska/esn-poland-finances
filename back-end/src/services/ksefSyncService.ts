@@ -1453,7 +1453,20 @@ export async function hydrateLegacyKsefDocumentFromS3(
         changed = true;
       }
 
-      if (canOverwriteAmounts && !doc.originalCurrency) {
+      let lockedBySettledGrant = false;
+      const docGrantIds = Array.from(
+        new Set((doc.grantAllocations || []).map((a) => a?.grantId).filter(Boolean))
+      );
+      if (docGrantIds.length > 0) {
+        const linkedGrants = await Promise.all(
+          docGrantIds.map((gid) =>
+            ddb.get({ TableName: DDB_TABLES.subledgers, Key: { id: gid } }).catch(() => null)
+          )
+        );
+        lockedBySettledGrant = linkedGrants.some((g: any) => g && g.status === 'SETTLED');
+      }
+
+      if (canOverwriteAmounts && !doc.originalCurrency && !lockedBySettledGrant) {
         if (
           Math.abs((doc.grossAmount || 0) - parsed.grossAmount) > 0.01 ||
           Math.abs((doc.netAmount || 0) - parsed.netAmount) > 0.01 ||
