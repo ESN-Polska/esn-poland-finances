@@ -483,10 +483,10 @@
             </span>
             <span
               class="correctedRequestBadge"
-              *ngIf="req.delegationCorrected"
-              [title]="req.delegationCorrectedAt ? ('REQUESTS.DELEGATION_CORRECTION.BADGE_DATE' | translate:{ date: (req.delegationCorrectedAt | appDate) }) : ''"
+              *ngIf="req.corrected"
+              [title]="req.correctedAt ? ('REQUESTS.REQUEST_CORRECTION.BADGE_DATE' | translate:{ date: (req.correctedAt | appDate) }) : ''"
             >
-              {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+              {{ 'REQUESTS.REQUEST_CORRECTION.BADGE' | translate }}
             </span>
             <span class="docCountBadge" *ngIf="req.documents && req.documents.length > 0">
               {{ req.documents.length }} {{ 'REQUESTS.DOCUMENTS_COUNT' | translate }}
@@ -511,15 +511,15 @@
           </div>
         </div>
 
-        <!-- Delegation correction banner (on request card only) -->
+        <!-- Request correction banner (on request card only) -->
         <div
           class="changesBanner correctedBanner"
-          *ngIf="req.delegationCorrected && req.delegationCorrectionNote"
+          *ngIf="req.corrected && req.correctionNote"
         >
           <ion-icon name="information-circle-outline"></ion-icon>
           <div class="bannerText">
-            <strong>{{ 'REQUESTS.DELEGATION_CORRECTION.BANNER_TITLE' | translate }}: </strong>
-            <span>{{ req.delegationCorrectionNote }}</span>
+            <strong>{{ 'REQUESTS.REQUEST_CORRECTION.BANNER_TITLE' | translate }}: </strong>
+            <span>{{ req.correctionNote }}</span>
           </div>
         </div>
 
@@ -544,14 +544,20 @@
           <div class="amountContainer">
             <span class="amountLabel">{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}:</span>
             <span class="amountNumber" *ngIf="!req.isMixedCurrency()">
-              <span class="origCrossedAmount" *ngIf="req.hasDelegationAmountCorrection()">
-                {{ req.delegationTotalAmount | financeNumber:{ currency: 'PLN' } }}
+              <span class="origCrossedAmount" *ngIf="req.hasAmountCorrection()">
+                {{ req.getOriginalGrossAmount() | financeNumber:{ currency: req.currency || 'PLN' } }}
               </span>
               {{ req.totalGrossAmount | financeNumber:{ currency: req.currency || 'PLN' } }}
             </span>
             <span class="amountNumber mixedAmountTag" *ngIf="req.isMixedCurrency()">
+              <span class="origCrossedAmount" *ngIf="req.hasAmountCorrectionPLN()">
+                {{ req.getOriginalGrossAmountPLN() | financeNumber:{ currency: 'PLN' } }}
+              </span>
               <span>{{ req.getGrossAmountPLN() | financeNumber:{ currency: 'PLN' } }}</span>
               <span class="dividerDot">·</span>
+              <span class="origCrossedAmount" *ngIf="req.hasAmountCorrectionEUR()">
+                {{ req.getOriginalGrossAmountEUR() | financeNumber:{ currency: 'EUR' } }}
+              </span>
               <span>{{ req.getGrossAmountEUR() | financeNumber:{ currency: 'EUR' } }}</span>
             </span>
           </div>

@@ -10,6 +10,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handler as requestsHandler } from '../src/handlers/requests';
 import { AppPermission } from '../src/models/configurations.model';
+import { FinancialRequest } from '../src/models/financial-request.model';
 import { getUserUploadOwnerTag, requestContainsS3Key } from '../src/services/attachmentCleanup';
 
 function seedRequestsFixture(env: MockAwsEnvironment) {
@@ -1440,7 +1441,7 @@ test('ADVANCE_PAYMENT requires valid expectedFirstExpenseDate & expectedLastExpe
   }
 });
 
-test('DELEGATION_SETTLEMENT correction updates effective amount while preserving original and protecting fields', async () => {
+test('Request correction works for all request types, preserves originals, supports mixed currencies, and protects fields', async () => {
   const env = createMockAwsEnvironment();
   try {
     seedRequestsFixture(env);
@@ -1456,7 +1457,7 @@ test('DELEGATION_SETTLEMENT correction updates effective amount while preserving
       permissions: [AppPermission.REQUESTS.VIEW_ALL, AppPermission.REQUESTS.MANAGE]
     };
 
-    // POST strips delegationCorrected* from regular user
+    // POST strips both new and legacy correction fields from regular user
     const createRes = await invokeHttpHandler(
       requestsHandler,
       makeV2Event({
@@ -1468,6 +1469,9 @@ test('DELEGATION_SETTLEMENT correction updates effective amount while preserving
           currency: 'PLN',
           status: 'SUBMITTED',
           delegationTotalAmount: 318.4,
+          corrected: true,
+          correctedAmount: 1,
+          correctionNote: 'spoofed',
           delegationCorrected: true,
           delegationCorrectedAmount: 1,
           delegationCorrectionNote: 'spoofed'
@@ -1477,7 +1481,7 @@ test('DELEGATION_SETTLEMENT correction updates effective amount while preserving
     assert.ok(createRes.statusCode === 200 || createRes.statusCode === 201);
     assert.equal(createRes.body.delegationTotalAmount, 318.4);
     assert.equal(createRes.body.totalGrossAmount, 318.4);
-    assert.equal(createRes.body.delegationCorrected, undefined);
+    assert.equal(createRes.body.corrected, undefined);
     const requestId = createRes.body.requestId;
 
     // Owner cannot spoof correction via PATCH
@@ -1489,18 +1493,19 @@ test('DELEGATION_SETTLEMENT correction updates effective amount while preserving
         pathParameters: { id: requestId },
         user: owner,
         body: {
-          delegationCorrected: true,
-          delegationCorrectedAmount: 10,
-          delegationCorrectionNote: 'spoof'
+          corrected: true,
+          correctedAmount: 10,
+          correctionNote: 'spoof',
+          delegationCorrected: true
         }
       })
     );
     if (spoofPatch.statusCode === 200) {
-      assert.equal(spoofPatch.body.delegationCorrected, undefined);
+      assert.equal(spoofPatch.body.corrected, undefined);
       assert.equal(spoofPatch.body.totalGrossAmount, 318.4);
     }
 
-    // Manager cannot enable delegationCorrected without a correction note
+    // Manager cannot enable corrected without a correction description
     const emptyNoteRes = await invokeHttpHandler(
       requestsHandler,
       makeV2Event({
@@ -1510,15 +1515,15 @@ test('DELEGATION_SETTLEMENT correction updates effective amount while preserving
         user: manager,
         body: {
           status: 'APPROVED',
-          delegationCorrected: true,
-          delegationCorrectedAmount: 298.4,
-          delegationCorrectionNote: '   '
+          corrected: true,
+          correctedAmount: 298.4,
+          correctionNote: '   '
         }
       })
     );
     assert.equal(emptyNoteRes.statusCode, 400);
 
-    // Manager approves with correction + new amount
+    // Manager approves DELEGATION_SETTLEMENT with correction + new amount
     const approveRes = await invokeHttpHandler(
       requestsHandler,
       makeV2Event({
@@ -1528,22 +1533,22 @@ test('DELEGATION_SETTLEMENT correction updates effective amount while preserving
         user: manager,
         body: {
           status: 'APPROVED',
-          delegationCorrected: true,
-          delegationCorrectedAmount: 298.4,
-          delegationCorrectionNote: 'Poprawiono stawkę diety',
-          delegationCorrectedAt: '1999-01-01'
+          corrected: true,
+          correctedAmount: 298.4,
+          correctionNote: 'Poprawiono stawkę diety',
+          correctedAt: '1999-01-01'
         }
       })
     );
     assert.equal(approveRes.statusCode, 200, JSON.stringify(approveRes.body));
     assert.equal(approveRes.body.status, 'APPROVED');
-    assert.equal(approveRes.body.delegationCorrected, true);
+    assert.equal(approveRes.body.corrected, true);
     assert.equal(approveRes.body.delegationTotalAmount, 318.4);
-    assert.equal(approveRes.body.delegationCorrectedAmount, 298.4);
+    assert.equal(approveRes.body.correctedAmount, 298.4);
     assert.equal(approveRes.body.totalGrossAmount, 298.4);
-    assert.equal(approveRes.body.delegationCorrectionNote, 'Poprawiono stawkę diety');
-    assert.notEqual(approveRes.body.delegationCorrectedAt, '1999-01-01');
-    assert.match(String(approveRes.body.delegationCorrectedAt), /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(approveRes.body.correctionNote, 'Poprawiono stawkę diety');
+    assert.notEqual(approveRes.body.correctedAt, '1999-01-01');
+    assert.match(String(approveRes.body.correctedAt), /^\d{4}-\d{2}-\d{2}$/);
 
     // Clearing correction restores original totalGrossAmount
     const clearRes = await invokeHttpHandler(
@@ -1554,17 +1559,123 @@ test('DELEGATION_SETTLEMENT correction updates effective amount while preserving
         pathParameters: { id: requestId },
         user: manager,
         body: {
-          delegationCorrected: false
+          corrected: false
         }
       })
     );
     assert.equal(clearRes.statusCode, 200);
-    assert.equal(clearRes.body.delegationCorrected, undefined);
-    assert.equal(clearRes.body.delegationCorrectedAmount, undefined);
-    assert.equal(clearRes.body.delegationCorrectionNote, undefined);
-    assert.equal(clearRes.body.delegationCorrectedAt, undefined);
+    assert.equal(clearRes.body.corrected, undefined);
+    assert.equal(clearRes.body.correctedAmount, undefined);
+    assert.equal(clearRes.body.correctionNote, undefined);
+    assert.equal(clearRes.body.correctedAt, undefined);
     assert.equal(clearRes.body.delegationTotalAmount, 318.4);
     assert.equal(clearRes.body.totalGrossAmount, 318.4);
+
+    // ADVANCE_PAYMENT (EUR) correction preserves requestedAmountPLN and updates totalGrossAmount
+    const advCreate = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: owner,
+        body: {
+          requestType: 'ADVANCE_PAYMENT',
+          currency: 'EUR',
+          status: 'SUBMITTED',
+          requestedAmountPLN: 200,
+          explanationAndBudget: 'Training trip',
+          expectedFirstExpenseDate: '2027-02-01',
+          expectedLastExpenseDate: '2027-02-05'
+        }
+      })
+    );
+    assert.ok(advCreate.statusCode === 200 || advCreate.statusCode === 201);
+    const advApprove = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: `/requests/${advCreate.body.requestId}`,
+        pathParameters: { id: advCreate.body.requestId },
+        user: manager,
+        body: {
+          status: 'APPROVED',
+          corrected: true,
+          correctedAmount: 175.5,
+          correctionNote: 'Obniżono kwotę zaliczki'
+        }
+      })
+    );
+    assert.equal(advApprove.statusCode, 200, JSON.stringify(advApprove.body));
+    assert.equal(advApprove.body.requestedAmountPLN, 200);
+    assert.equal(advApprove.body.correctedAmount, 175.5);
+    assert.equal(advApprove.body.totalGrossAmount, 175.5);
+    const advModel = new FinancialRequest(advApprove.body);
+    assert.equal(advModel.getOriginalGrossAmountEUR(), 200);
+    assert.equal(advModel.getGrossAmountEUR(), 175.5);
+    assert.equal(advModel.hasAmountCorrection(), true);
+
+    // INVOICE_REIMBURSEMENT (mixed PLN + EUR) supports independent PLN & EUR corrections
+    const invCreate = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'POST',
+        path: '/requests',
+        user: owner,
+        body: {
+          requestType: 'INVOICE_REIMBURSEMENT',
+          currency: 'PLN',
+          status: 'SUBMITTED',
+          documents: [
+            { invoiceNumber: 'FV/1', currency: 'PLN', grossAmount: 120, vatAmount: 20 },
+            { invoiceNumber: 'FV/2', currency: 'EUR', grossAmount: 50, vatAmount: 0 }
+          ]
+        }
+      })
+    );
+    assert.ok(invCreate.statusCode === 200 || invCreate.statusCode === 201);
+    const invApprove = await invokeHttpHandler(
+      requestsHandler,
+      makeV2Event({
+        method: 'PATCH',
+        path: `/requests/${invCreate.body.requestId}`,
+        pathParameters: { id: invCreate.body.requestId },
+        user: manager,
+        body: {
+          status: 'APPROVED',
+          corrected: true,
+          correctedAmount: 100,
+          correctedAmountEUR: 45,
+          correctionNote: 'Skorygowano obie waluty'
+        }
+      })
+    );
+    assert.equal(invApprove.statusCode, 200, JSON.stringify(invApprove.body));
+    const invModel = new FinancialRequest(invApprove.body);
+    assert.equal(invModel.isMixedCurrency(), true);
+    assert.equal(invModel.getOriginalGrossAmountPLN(), 120);
+    assert.equal(invModel.getOriginalGrossAmountEUR(), 50);
+    assert.equal(invModel.getGrossAmountPLN(), 100);
+    assert.equal(invModel.getGrossAmountEUR(), 45);
+    assert.equal(invModel.hasAmountCorrectionPLN(), true);
+    assert.equal(invModel.hasAmountCorrectionEUR(), true);
+
+    // Legacy delegationCorrected* fields load cleanly into generic fields
+    const legacy = new FinancialRequest({
+      requestType: 'DELEGATION_SETTLEMENT',
+      currency: 'PLN',
+      delegationTotalAmount: 100,
+      delegationCorrected: true,
+      delegationCorrectedAmount: 80,
+      delegationCorrectionNote: 'Legacy note',
+      delegationCorrectedAt: '2026-12-28'
+    });
+    assert.equal(legacy.corrected, true);
+    assert.equal(legacy.correctedAmount, 80);
+    assert.equal(legacy.correctionNote, 'Legacy note');
+    assert.equal(legacy.correctedAt, '2026-12-28');
+    assert.equal(legacy.totalGrossAmount, 80);
+    assert.equal(legacy.getOriginalGrossAmount(), 100);
+    assert.equal(legacy.hasAmountCorrection(), true);
   } finally {
     env.restore();
   }

@@ -8,9 +8,10 @@ export type RequestStatusActionMode = 'APPROVE' | 'CHANGES_REQUESTED' | 'REJECTE
 
 export interface RequestStatusActionModalResult {
   comment: string;
-  delegationCorrected?: boolean;
-  delegationCorrectedAmount?: number;
-  delegationCorrectionNote?: string;
+  corrected?: boolean;
+  correctedAmount?: number;
+  correctedAmountEUR?: number;
+  correctionNote?: string;
 }
 
 @Component({
@@ -102,24 +103,25 @@ export interface RequestStatusActionModalResult {
           <span class="field-error" *ngIf="commentError">{{ commentError }}</span>
         </div>
 
-        <!-- Optional Delegation Correction block (only on APPROVE for DELEGATION_SETTLEMENT) -->
+        <!-- Optional Correction block (on APPROVE for all request types) -->
         <div
           class="correction-card"
-          [class.active]="delegationCorrected"
-          *ngIf="mode === 'APPROVE' && request.requestType === 'DELEGATION_SETTLEMENT'"
+          [class.active]="corrected"
+          *ngIf="mode === 'APPROVE'"
         >
           <div class="correction-header">
             <div class="correction-title-wrap">
-              <span class="correction-title">{{ 'REQUESTS.DELEGATION_CORRECTION.TOGGLE_LABEL' | translate }}</span>
-              <span class="correction-desc">{{ 'REQUESTS.DELEGATION_CORRECTION.TOGGLE_HINT' | translate }}</span>
+              <span class="correction-title">{{ 'REQUESTS.REQUEST_CORRECTION.TOGGLE_LABEL' | translate }}</span>
+              <span class="correction-desc">{{ 'REQUESTS.REQUEST_CORRECTION.TOGGLE_HINT' | translate }}</span>
             </div>
-            <ion-toggle [(ngModel)]="delegationCorrected"></ion-toggle>
+            <ion-toggle [(ngModel)]="corrected"></ion-toggle>
           </div>
 
-          <div class="correction-fields" *ngIf="delegationCorrected">
-            <div class="field-group">
+          <div class="correction-fields" *ngIf="corrected">
+            <!-- Single-currency amount input -->
+            <div class="field-group" *ngIf="!isMixedCurrency">
               <label class="field-label" for="correctedAmountInput">
-                {{ 'REQUESTS.DELEGATION_CORRECTION.NEW_AMOUNT_LABEL' | translate }}
+                {{ 'REQUESTS.REQUEST_CORRECTION.NEW_AMOUNT_LABEL' | translate:{ currency: requestCurrency } }}
               </label>
               <div class="currencyInputWrapper">
                 <input
@@ -133,15 +135,63 @@ export interface RequestStatusActionModalResult {
                   maxlength="15"
                   placeholder="0,00"
                 />
-                <span class="currencySuffix">PLN</span>
+                <span class="currencySuffix">{{ requestCurrency }}</span>
               </div>
-              <span class="field-hint">{{ 'REQUESTS.DELEGATION_CORRECTION.NEW_AMOUNT_PH' | translate }}</span>
+              <span class="field-hint">{{ 'REQUESTS.REQUEST_CORRECTION.NEW_AMOUNT_PH' | translate }}</span>
               <span class="field-error" *ngIf="amountError">{{ amountError }}</span>
             </div>
 
+            <!-- Mixed-currency amount inputs (PLN + EUR) -->
+            <ng-container *ngIf="isMixedCurrency">
+              <div class="mixed-amount-grid">
+                <div class="field-group">
+                  <label class="field-label" for="correctedAmountPlnInput">
+                    {{ 'REQUESTS.REQUEST_CORRECTION.NEW_AMOUNT_LABEL' | translate:{ currency: 'PLN' } }}
+                  </label>
+                  <div class="currencyInputWrapper">
+                    <input
+                      id="correctedAmountPlnInput"
+                      type="text"
+                      inputmode="decimal"
+                      class="std-input amount-input"
+                      [class.is-invalid]="!!amountError"
+                      [(ngModel)]="correctedAmountInput"
+                      (ngModelChange)="amountError = ''"
+                      maxlength="15"
+                      placeholder="0,00"
+                    />
+                    <span class="currencySuffix">PLN</span>
+                  </div>
+                  <span class="field-error" *ngIf="amountError">{{ amountError }}</span>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="correctedAmountEurInput">
+                    {{ 'REQUESTS.REQUEST_CORRECTION.NEW_AMOUNT_LABEL' | translate:{ currency: 'EUR' } }}
+                  </label>
+                  <div class="currencyInputWrapper">
+                    <input
+                      id="correctedAmountEurInput"
+                      type="text"
+                      inputmode="decimal"
+                      class="std-input amount-input"
+                      [class.is-invalid]="!!amountEurError"
+                      [(ngModel)]="correctedAmountEurInput"
+                      (ngModelChange)="amountEurError = ''"
+                      maxlength="15"
+                      placeholder="0,00"
+                    />
+                    <span class="currencySuffix">EUR</span>
+                  </div>
+                  <span class="field-error" *ngIf="amountEurError">{{ amountEurError }}</span>
+                </div>
+              </div>
+              <span class="field-hint">{{ 'REQUESTS.REQUEST_CORRECTION.NEW_AMOUNT_PH' | translate }}</span>
+            </ng-container>
+
             <div class="field-group">
               <label class="field-label" for="correctionNoteInput">
-                {{ 'REQUESTS.DELEGATION_CORRECTION.NOTE_LABEL' | translate }} *
+                {{ 'REQUESTS.REQUEST_CORRECTION.NOTE_LABEL' | translate }} *
               </label>
               <textarea
                 id="correctionNoteInput"
@@ -151,14 +201,14 @@ export interface RequestStatusActionModalResult {
                 [class.is-invalid]="!!noteError"
                 [(ngModel)]="correctionNote"
                 (ngModelChange)="noteError = ''"
-                [placeholder]="'REQUESTS.DELEGATION_CORRECTION.NOTE_PH' | translate"
+                [placeholder]="'REQUESTS.REQUEST_CORRECTION.NOTE_PH' | translate"
               ></textarea>
               <span class="field-error" *ngIf="noteError">{{ noteError }}</span>
             </div>
 
             <div class="correction-hint-row">
               <ion-icon name="information-circle-outline"></ion-icon>
-              <span>{{ 'REQUESTS.DELEGATION_CORRECTION.MODAL_INFO_HINT' | translate }}</span>
+              <span>{{ 'REQUESTS.REQUEST_CORRECTION.MODAL_INFO_HINT' | translate }}</span>
             </div>
           </div>
         </div>
@@ -365,6 +415,16 @@ export interface RequestStatusActionModalResult {
       .std-textarea.is-invalid {
         border-color: var(--ion-color-danger, #eb445a);
       }
+      .mixed-amount-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+      }
+      @media (max-width: 480px) {
+        .mixed-amount-grid {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
       .currencyInputWrapper {
         position: relative;
         display: flex;
@@ -483,11 +543,13 @@ export class RequestStatusActionModalComponent implements OnInit {
 
   public comment = '';
   public commentError = '';
-  public delegationCorrected = false;
+  public corrected = false;
   public correctedAmountInput = '';
+  public correctedAmountEurInput = '';
   public correctionNote = '';
   public noteError = '';
   public amountError = '';
+  public amountEurError = '';
 
   constructor(
     private modalCtrl: ModalController,
@@ -495,13 +557,24 @@ export class RequestStatusActionModalComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    if (this.mode === 'APPROVE' && this.request?.requestType === 'DELEGATION_SETTLEMENT' && this.request?.delegationCorrected) {
-      this.delegationCorrected = true;
-      if (this.request.delegationCorrectedAmount !== undefined && this.request.delegationCorrectedAmount !== null) {
-        this.correctedAmountInput = Number(this.request.delegationCorrectedAmount).toFixed(2).replace('.', ',');
+    if (this.mode === 'APPROVE' && this.request?.corrected) {
+      this.corrected = true;
+      if (this.request.correctedAmount !== undefined && this.request.correctedAmount !== null) {
+        this.correctedAmountInput = Number(this.request.correctedAmount).toFixed(2).replace('.', ',');
       }
-      this.correctionNote = this.request.delegationCorrectionNote || '';
+      if (this.request.correctedAmountEUR !== undefined && this.request.correctedAmountEUR !== null) {
+        this.correctedAmountEurInput = Number(this.request.correctedAmountEUR).toFixed(2).replace('.', ',');
+      }
+      this.correctionNote = this.request.correctionNote || '';
     }
+  }
+
+  public get isMixedCurrency(): boolean {
+    return typeof this.request?.isMixedCurrency === 'function' && this.request.isMixedCurrency();
+  }
+
+  public get requestCurrency(): string {
+    return (this.request?.currency || 'PLN').toUpperCase();
   }
 
   public get headerTitle(): string {
@@ -530,21 +603,22 @@ export class RequestStatusActionModalComponent implements OnInit {
 
   public get amountDisplay(): string {
     if (!this.request) return '';
-    if (typeof this.request.isMixedCurrency === 'function' && this.request.isMixedCurrency()) {
-      const pln = this.request.getGrossAmountPLN().toFixed(2).replace('.', ',');
-      const eur = this.request.getGrossAmountEUR().toFixed(2).replace('.', ',');
+    if (this.isMixedCurrency) {
+      const pln = this.request.getOriginalGrossAmountPLN().toFixed(2).replace('.', ',');
+      const eur = this.request.getOriginalGrossAmountEUR().toFixed(2).replace('.', ',');
       return `${pln} PLN + ${eur} EUR`;
     }
     const val =
-      this.request.requestType === 'DELEGATION_SETTLEMENT'
-        ? Number(this.request.delegationTotalAmount ?? this.request.totalGrossAmount) || 0
+      typeof this.request.getOriginalGrossAmount === 'function'
+        ? this.request.getOriginalGrossAmount()
         : Number(this.request.totalGrossAmount) || 0;
-    return `${val.toFixed(2).replace('.', ',')} ${this.request.currency || 'PLN'}`;
+    return `${val.toFixed(2).replace('.', ',')} ${this.requestCurrency}`;
   }
 
   public confirm(): void {
     this.commentError = '';
     this.amountError = '';
+    this.amountEurError = '';
     this.noteError = '';
 
     const trimmedComment = (this.comment || '').trim();
@@ -557,33 +631,46 @@ export class RequestStatusActionModalComponent implements OnInit {
       return;
     }
 
-    if (this.mode === 'APPROVE' && this.request?.requestType === 'DELEGATION_SETTLEMENT') {
+    if (this.mode === 'APPROVE') {
       let parsedAmount: number | undefined;
+      let parsedAmountEur: number | undefined;
       let trimmedNote: string | undefined;
-      if (this.delegationCorrected) {
+      if (this.corrected) {
         const raw = (this.correctedAmountInput || '').trim();
         if (raw) {
           const val = parseLocaleNumber(raw);
           if (val === undefined || !Number.isFinite(val) || val < 0) {
-            this.amountError = this.translate.instant('REQUESTS.DELEGATION_CORRECTION.INVALID_AMOUNT');
+            this.amountError = this.translate.instant('REQUESTS.REQUEST_CORRECTION.INVALID_AMOUNT');
             return;
           }
           parsedAmount = Math.round(val * 100) / 100;
         }
+        if (this.isMixedCurrency) {
+          const rawEur = (this.correctedAmountEurInput || '').trim();
+          if (rawEur) {
+            const valEur = parseLocaleNumber(rawEur);
+            if (valEur === undefined || !Number.isFinite(valEur) || valEur < 0) {
+              this.amountEurError = this.translate.instant('REQUESTS.REQUEST_CORRECTION.INVALID_AMOUNT');
+              return;
+            }
+            parsedAmountEur = Math.round(valEur * 100) / 100;
+          }
+        }
         trimmedNote = (this.correctionNote || '').trim();
         if (!trimmedNote) {
-          this.noteError = this.translate.instant('REQUESTS.DELEGATION_CORRECTION.NOTE_REQUIRED');
+          this.noteError = this.translate.instant('REQUESTS.REQUEST_CORRECTION.NOTE_REQUIRED');
           return;
         }
       }
 
       const result: RequestStatusActionModalResult = {
         comment: trimmedComment,
-        delegationCorrected: this.delegationCorrected,
-        ...(this.delegationCorrected
+        corrected: this.corrected,
+        ...(this.corrected
           ? {
-              delegationCorrectedAmount: parsedAmount,
-              delegationCorrectionNote: trimmedNote
+              correctedAmount: parsedAmount,
+              ...(this.isMixedCurrency ? { correctedAmountEUR: parsedAmountEur } : {}),
+              correctionNote: trimmedNote
             }
           : {})
       };

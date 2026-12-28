@@ -1238,7 +1238,13 @@ export class RequestsService {
             const curAccount = isCurEur && req.ibanEUR ? req.ibanEUR : (req.iban || req.ibanEUR || '');
             const curSwift = isCurEur ? (req.ibanEUR ? (req.swiftBicEUR || '') : (req.swiftBic || '')) : (req.swiftBic || '');
             const cleanCurAccount = cleanPolishBankAccount(curAccount);
-            const curAmount = curDocs.reduce((acc, d) => acc + (Number(d.grossAmount) || 0), 0);
+            const allInCur = allDocs.filter(d => (d.currency || req.currency || 'PLN').toUpperCase() === curCurrency);
+            const hasCurCorrection = curCurrency === 'EUR'
+              ? Boolean(req.hasAmountCorrectionEUR?.())
+              : Boolean(req.hasAmountCorrectionPLN?.());
+            const curAmount = hasCurCorrection && curDocs.length === allInCur.length
+              ? (curCurrency === 'EUR' ? req.getGrossAmountEUR() : req.getGrossAmountPLN())
+              : curDocs.reduce((acc, d) => acc + (Number(d.grossAmount) || 0), 0);
             const invNumbers = curDocs.map(d => d.invoiceNumber).filter(Boolean);
             const ksefNumbers = curDocs.map(d => d.ksefNumber).filter(Boolean);
 
@@ -1373,9 +1379,14 @@ export class RequestsService {
             applicantName: firstDoc?.issuedBy || applicantName,
             year
           });
-          const curAmount = docs.length > 0
-            ? docs.reduce((acc, d) => acc + (Number(d.grossAmount) || 0), 0)
-            : (Number(req.totalGrossAmount) || 0);
+          const hasGroupedCorrection = reqCurrency === 'EUR'
+            ? Boolean(req.hasAmountCorrectionEUR?.())
+            : Boolean(req.hasAmountCorrectionPLN?.());
+          const curAmount = hasGroupedCorrection && docs.length === allDocs.length
+            ? (reqCurrency === 'EUR' ? req.getGrossAmountEUR() : req.getGrossAmountPLN())
+            : docs.length > 0
+              ? docs.reduce((acc, d) => acc + (Number(d.grossAmount) || 0), 0)
+              : (Number(req.totalGrossAmount) || 0);
           transactions.push({
             id: req.requestId,
             requestId: req.requestId,

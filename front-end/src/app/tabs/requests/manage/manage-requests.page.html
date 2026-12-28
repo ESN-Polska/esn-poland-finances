@@ -395,18 +395,24 @@
               <ng-container *ngIf="req.isMixedCurrency(); else singleAmount">
                 <div class="mixedAmountCol">
                   <div class="currAmountLine">
+                    <span class="origCrossedSmall inlineOrigCrossed" *ngIf="req.hasAmountCorrectionPLN()">
+                      {{ req.getOriginalGrossAmountPLN() | number:'1.2-2' }} PLN
+                    </span>
                     <strong>{{ req.getGrossAmountPLN() | number:'1.2-2' }}</strong>
                     <small>PLN</small>
                   </div>
                   <div class="currAmountLine">
+                    <span class="origCrossedSmall inlineOrigCrossed" *ngIf="req.hasAmountCorrectionEUR()">
+                      {{ req.getOriginalGrossAmountEUR() | number:'1.2-2' }} EUR
+                    </span>
                     <strong>{{ req.getGrossAmountEUR() | number:'1.2-2' }}</strong>
                     <small>EUR</small>
                   </div>
                 </div>
               </ng-container>
               <ng-template #singleAmount>
-                <div class="origCrossedSmall" *ngIf="req.hasDelegationAmountCorrection()">
-                  {{ req.delegationTotalAmount | number:'1.2-2' }} PLN
+                <div class="origCrossedSmall" *ngIf="req.hasAmountCorrection()">
+                  {{ req.getOriginalGrossAmount() | number:'1.2-2' }} {{ req.currency }}
                 </div>
                 <strong>{{ req.totalGrossAmount | number:'1.2-2' }}</strong>
                 <small>{{ req.currency }}</small>
@@ -421,10 +427,10 @@
                 </span>
                 <span
                   class="correctedRequestChip"
-                  *ngIf="req.delegationCorrected"
-                  [title]="req.delegationCorrectedAt ? ('REQUESTS.DELEGATION_CORRECTION.BADGE_DATE' | translate:{ date: (req.delegationCorrectedAt | appDate) }) : ''"
+                  *ngIf="req.corrected"
+                  [title]="req.correctedAt ? ('REQUESTS.REQUEST_CORRECTION.BADGE_DATE' | translate:{ date: (req.correctedAt | appDate) }) : ''"
                 >
-                  {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+                  {{ 'REQUESTS.REQUEST_CORRECTION.BADGE' | translate }}
                 </span>
               </div>
             </td>
@@ -480,8 +486,8 @@
                 <ion-icon name="person-outline"></ion-icon>
                 {{ 'CONFIGURATIONS.GUEST_BADGE' | translate }}
               </span>
-              <span class="correctedRequestChip" *ngIf="req.delegationCorrected">
-                {{ 'REQUESTS.DELEGATION_CORRECTION.BADGE' | translate }}
+              <span class="correctedRequestChip" *ngIf="req.corrected">
+                {{ 'REQUESTS.REQUEST_CORRECTION.BADGE' | translate }}
               </span>
             </div>
             <span class="statusBadge" [ngClass]="'status-' + req.status.toLowerCase()">
@@ -512,14 +518,20 @@
             <div class="amountContainer">
               <span class="amountLabel">{{ 'REQUESTS.TOTAL_AMOUNT' | translate }}:</span>
               <span class="amountNumber" *ngIf="!req.isMixedCurrency()">
-                <span class="origCrossedSmall inlineOrigCrossed" *ngIf="req.hasDelegationAmountCorrection()">
-                  {{ req.delegationTotalAmount | number:'1.2-2' }} PLN
+                <span class="origCrossedSmall inlineOrigCrossed" *ngIf="req.hasAmountCorrection()">
+                  {{ req.getOriginalGrossAmount() | number:'1.2-2' }} {{ req.currency }}
                 </span>
                 {{ req.totalGrossAmount | number:'1.2-2' }} {{ req.currency }}
               </span>
               <span class="amountNumber mixedAmountTag" *ngIf="req.isMixedCurrency()">
+                <span class="origCrossedSmall inlineOrigCrossed" *ngIf="req.hasAmountCorrectionPLN()">
+                  {{ req.getOriginalGrossAmountPLN() | number:'1.2-2' }} PLN
+                </span>
                 <span>{{ req.getGrossAmountPLN() | number:'1.2-2' }} PLN</span>
                 <span class="dividerDot">·</span>
+                <span class="origCrossedSmall inlineOrigCrossed" *ngIf="req.hasAmountCorrectionEUR()">
+                  {{ req.getOriginalGrossAmountEUR() | number:'1.2-2' }} EUR
+                </span>
                 <span>{{ req.getGrossAmountEUR() | number:'1.2-2' }} EUR</span>
               </span>
             </div>

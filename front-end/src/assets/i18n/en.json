@@ -666,19 +666,19 @@
       "APPROVED_CREATE_TOAST": "Request approved — you can now create a delegation entry.",
       "APPROVED_OPEN_TOAST": "Request approved — a linked delegation already exists."
     },
-    "DELEGATION_CORRECTION": {
+    "REQUEST_CORRECTION": {
       "BADGE": "Corrected",
       "BADGE_DATE": "Corrected {{date}}",
       "BANNER_TITLE": "Correction",
-      "TOGGLE_LABEL": "Delegation corrected",
-      "TOGGLE_HINT": "Optionally enter a new total amount or a short correction note shown on the request.",
-      "NEW_AMOUNT_LABEL": "New total amount (PLN)",
+      "TOGGLE_LABEL": "Request corrected",
+      "TOGGLE_HINT": "Optionally enter a new total amount and a correction description shown on the request.",
+      "NEW_AMOUNT_LABEL": "New total amount ({{currency}})",
       "NEW_AMOUNT_PH": "Leave empty if amount is unchanged",
       "NOTE_LABEL": "Correction description (visible on request)",
-      "NOTE_PH": "e.g. Fixed a typo in the name or updated the per diem rate.",
+      "NOTE_PH": "e.g. Fixed a typo in details or adjusted the payout amount.",
       "MODAL_INFO_HINT": "The new amount updates the request total.",
       "INVALID_AMOUNT": "Enter a valid non-negative amount.",
-      "NOTE_REQUIRED": "Enter a correction note."
+      "NOTE_REQUIRED": "Enter a correction description."
     },
     "TYPES": {
       "INVOICE_REIMBURSEMENT": "Reimbursement request",

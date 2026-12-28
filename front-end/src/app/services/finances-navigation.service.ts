@@ -123,7 +123,7 @@ export class FinancesNavigationService {
       swiftBic: isEur ? (req.swiftBicEUR || req.swiftBic || '') : (req.swiftBic || ''),
       explanationAndBudget: req.explanationAndBudget || req.generalExplanation || '',
       currency: isEur ? 'EUR' : 'PLN',
-      payoutGrossAmount: Number(req.requestedAmountPLN ?? req.totalGrossAmount) || undefined
+      payoutGrossAmount: Number(req.totalGrossAmount) || undefined
     };
     this.jumpTo({
       subtab: 'ADVANCES',
@@ -148,8 +148,8 @@ export class FinancesNavigationService {
         Number(
           typeof req.getGrossAmountPLN === 'function'
             ? req.getGrossAmountPLN()
-            : req.delegationCorrected && req.delegationCorrectedAmount !== undefined
-              ? req.delegationCorrectedAmount
+            : req.corrected && req.correctedAmount !== undefined
+              ? req.correctedAmount
               : req.delegationTotalAmount ?? req.totalGrossAmount
         ) || undefined
     };

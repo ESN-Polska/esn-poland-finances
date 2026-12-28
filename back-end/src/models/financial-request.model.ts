@@ -114,12 +114,15 @@ export class FinancialRequest extends Resource {
   expectedLastExpenseDate?: string;
   advanceAttachments?: AttachmentFile[];
 
+  // Reviewer correction (supported for all request types)
+  corrected?: boolean;
+  correctedAmount?: number;
+  correctedAmountEUR?: number;
+  correctionNote?: string;
+  correctedAt?: string;
+
   // Type D: Delegation
   delegationTotalAmount?: number;
-  delegationCorrected?: boolean;
-  delegationCorrectedAmount?: number;
-  delegationCorrectionNote?: string;
-  delegationCorrectedAt?: string;
   delegationFormAttachment?: AttachmentFile;
   ticketAttachments?: AttachmentFile[];
   otherReceipts?: AttachmentFile[];
@@ -215,27 +218,35 @@ export class FinancialRequest extends Resource {
     this.requestedAmountPLN = rawReqPLN !== undefined ? Math.max(0, rawReqPLN) : undefined;
     const rawDelAmount = this.clean(x.delegationTotalAmount, Number);
     this.delegationTotalAmount = rawDelAmount !== undefined ? Math.max(0, rawDelAmount) : undefined;
-    const isDelCorrected =
-      this.requestType === 'DELEGATION_SETTLEMENT' && this.clean(x.delegationCorrected, Boolean, false);
-    this.delegationCorrected = isDelCorrected || undefined;
-    if (isDelCorrected) {
+    const isCorrected = this.clean(x.corrected ?? x.delegationCorrected, Boolean, false);
+    this.corrected = isCorrected || undefined;
+    if (isCorrected) {
+      const rawCorrAmtInput = x.correctedAmount ?? x.delegationCorrectedAmount;
       const rawCorrAmt =
-        x.delegationCorrectedAmount !== undefined &&
-        x.delegationCorrectedAmount !== null &&
-        x.delegationCorrectedAmount !== ''
-          ? Number(x.delegationCorrectedAmount)
+        rawCorrAmtInput !== undefined && rawCorrAmtInput !== null && rawCorrAmtInput !== ''
+          ? Number(rawCorrAmtInput)
           : NaN;
-      this.delegationCorrectedAmount =
+      this.correctedAmount =
         Number.isFinite(rawCorrAmt) && rawCorrAmt >= 0 ? Math.round(rawCorrAmt * 100) / 100 : undefined;
-      this.delegationCorrectionNote =
-        this.clean(x.delegationCorrectionNote, String)?.trim().slice(0, 500) || undefined;
-      const rawCorrDate = this.clean(x.delegationCorrectedAt, String)?.trim().substring(0, 10);
-      this.delegationCorrectedAt =
+
+      const rawCorrAmtEurInput = x.correctedAmountEUR;
+      const rawCorrAmtEur =
+        rawCorrAmtEurInput !== undefined && rawCorrAmtEurInput !== null && rawCorrAmtEurInput !== ''
+          ? Number(rawCorrAmtEurInput)
+          : NaN;
+      this.correctedAmountEUR =
+        Number.isFinite(rawCorrAmtEur) && rawCorrAmtEur >= 0 ? Math.round(rawCorrAmtEur * 100) / 100 : undefined;
+
+      this.correctionNote =
+        this.clean(x.correctionNote ?? x.delegationCorrectionNote, String)?.trim().slice(0, 500) || undefined;
+      const rawCorrDate = this.clean(x.correctedAt ?? x.delegationCorrectedAt, String)?.trim().substring(0, 10);
+      this.correctedAt =
         rawCorrDate && /^\d{4}-\d{2}-\d{2}$/.test(rawCorrDate) ? rawCorrDate : undefined;
     } else {
-      this.delegationCorrectedAmount = undefined;
-      this.delegationCorrectionNote = undefined;
-      this.delegationCorrectedAt = undefined;
+      this.correctedAmount = undefined;
+      this.correctedAmountEUR = undefined;
+      this.correctionNote = undefined;
+      this.correctedAt = undefined;
     }
     this.explanationAndBudget = this.clean(x.explanationAndBudget, String)?.slice(0, 2000);
     const rawFirstExpectedDate = this.clean(x.expectedFirstExpenseDate, String)?.trim().substring(0, 10);
@@ -247,10 +258,15 @@ export class FinancialRequest extends Resource {
     this.advanceAttachments = Array.isArray(x.advanceAttachments) ? x.advanceAttachments : [];
 
     if (this.requestType === 'ADVANCE_PAYMENT') {
-      if (this.requestedAmountPLN !== undefined && this.requestedAmountPLN !== null) {
+      if (this.requestedAmountPLN === undefined || this.requestedAmountPLN === null) {
+        if (this.totalGrossAmount) {
+          this.requestedAmountPLN = this.totalGrossAmount;
+        }
+      }
+      if (this.corrected && this.correctedAmount !== undefined) {
+        this.totalGrossAmount = this.correctedAmount;
+      } else if (this.requestedAmountPLN !== undefined && this.requestedAmountPLN !== null) {
         this.totalGrossAmount = Math.max(0, Number(this.requestedAmountPLN) || 0);
-      } else if (this.totalGrossAmount) {
-        this.requestedAmountPLN = this.totalGrossAmount;
       }
       this.totalVatAmount = 0;
       this.currency = (this.clean(x.currency, String) as Currency) || 'PLN';
@@ -260,8 +276,8 @@ export class FinancialRequest extends Resource {
           this.delegationTotalAmount = this.totalGrossAmount;
         }
       }
-      if (this.delegationCorrected && this.delegationCorrectedAmount !== undefined) {
-        this.totalGrossAmount = this.delegationCorrectedAmount;
+      if (this.corrected && this.correctedAmount !== undefined) {
+        this.totalGrossAmount = this.correctedAmount;
       } else if (this.delegationTotalAmount !== undefined && this.delegationTotalAmount !== null) {
         this.totalGrossAmount = Math.max(0, Number(this.delegationTotalAmount) || 0);
       }
@@ -275,6 +291,15 @@ export class FinancialRequest extends Resource {
       const vatSum = this.documents.reduce((acc, d) => acc + (Math.max(0, Number(d?.vatAmount) || 0)), 0);
       this.totalGrossAmount = Math.round(grossSum * 100) / 100;
       this.totalVatAmount = Math.round(vatSum * 100) / 100;
+      if (this.corrected && this.correctedAmount !== undefined && !this.isMixedCurrency()) {
+        this.totalGrossAmount = this.correctedAmount;
+      }
+    } else if (this.corrected && this.correctedAmount !== undefined) {
+      this.totalGrossAmount = this.correctedAmount;
+    }
+
+    if (!this.isMixedCurrency()) {
+      this.correctedAmountEUR = undefined;
     }
 
     this.delegationFormAttachment = x.delegationFormAttachment || undefined;
@@ -409,26 +434,13 @@ export class FinancialRequest extends Resource {
     return hasPLN && hasEUR;
   }
 
-  hasDelegationAmountCorrection(): boolean {
-    if (
-      this.requestType !== 'DELEGATION_SETTLEMENT' ||
-      !this.delegationCorrected ||
-      this.delegationCorrectedAmount === undefined ||
-      this.delegationTotalAmount === undefined
-    ) {
-      return false;
-    }
-    return Math.abs(Number(this.delegationCorrectedAmount) - Number(this.delegationTotalAmount)) > 0.001;
-  }
-
-  getGrossAmountPLN(): number {
+  getOriginalGrossAmountPLN(): number {
     if (this.requestType === 'ADVANCE_PAYMENT') {
-      return (this.currency || 'PLN').toUpperCase() === 'PLN' ? (Number(this.requestedAmountPLN ?? this.totalGrossAmount) || 0) : 0;
+      return (this.currency || 'PLN').toUpperCase() === 'PLN'
+        ? (Number(this.requestedAmountPLN ?? this.totalGrossAmount) || 0)
+        : 0;
     }
     if (this.requestType === 'DELEGATION_SETTLEMENT') {
-      if (this.delegationCorrected && this.delegationCorrectedAmount !== undefined) {
-        return Number(this.delegationCorrectedAmount) || 0;
-      }
       return Number(this.delegationTotalAmount ?? this.totalGrossAmount) || 0;
     }
     if (this.documents && this.documents.length > 0) {
@@ -440,9 +452,11 @@ export class FinancialRequest extends Resource {
     return (this.currency || 'PLN').toUpperCase() === 'PLN' ? Number(this.totalGrossAmount) || 0 : 0;
   }
 
-  getGrossAmountEUR(): number {
+  getOriginalGrossAmountEUR(): number {
     if (this.requestType === 'ADVANCE_PAYMENT') {
-      return (this.currency || '').toUpperCase() === 'EUR' ? (Number(this.requestedAmountPLN ?? this.totalGrossAmount) || 0) : 0;
+      return (this.currency || '').toUpperCase() === 'EUR'
+        ? (Number(this.requestedAmountPLN ?? this.totalGrossAmount) || 0)
+        : 0;
     }
     if (this.requestType === 'DELEGATION_SETTLEMENT') {
       return 0;
@@ -454,6 +468,70 @@ export class FinancialRequest extends Resource {
       return Math.round(sum * 100) / 100;
     }
     return (this.currency || '').toUpperCase() === 'EUR' ? Number(this.totalGrossAmount) || 0 : 0;
+  }
+
+  getOriginalGrossAmount(): number {
+    return (this.currency || 'PLN').toUpperCase() === 'EUR'
+      ? this.getOriginalGrossAmountEUR()
+      : this.getOriginalGrossAmountPLN();
+  }
+
+  hasAmountCorrection(): boolean {
+    if (!this.corrected || this.isMixedCurrency() || this.correctedAmount === undefined) {
+      return false;
+    }
+    return Math.abs(Number(this.correctedAmount) - this.getOriginalGrossAmount()) > 0.001;
+  }
+
+  hasAmountCorrectionPLN(): boolean {
+    if (!this.corrected || this.correctedAmount === undefined) {
+      return false;
+    }
+    if (!this.isMixedCurrency() && (this.currency || 'PLN').toUpperCase() === 'EUR') {
+      return false;
+    }
+    return Math.abs(Number(this.correctedAmount) - this.getOriginalGrossAmountPLN()) > 0.001;
+  }
+
+  hasAmountCorrectionEUR(): boolean {
+    if (!this.corrected) {
+      return false;
+    }
+    if (this.isMixedCurrency()) {
+      if (this.correctedAmountEUR === undefined) return false;
+      return Math.abs(Number(this.correctedAmountEUR) - this.getOriginalGrossAmountEUR()) > 0.001;
+    }
+    if ((this.currency || '').toUpperCase() !== 'EUR' || this.correctedAmount === undefined) {
+      return false;
+    }
+    return Math.abs(Number(this.correctedAmount) - this.getOriginalGrossAmountEUR()) > 0.001;
+  }
+
+  hasAnyAmountCorrection(): boolean {
+    return this.isMixedCurrency()
+      ? this.hasAmountCorrectionPLN() || this.hasAmountCorrectionEUR()
+      : this.hasAmountCorrection();
+  }
+
+  getGrossAmountPLN(): number {
+    if (this.corrected && this.correctedAmount !== undefined) {
+      if (this.isMixedCurrency() || (this.currency || 'PLN').toUpperCase() !== 'EUR') {
+        return Number(this.correctedAmount) || 0;
+      }
+    }
+    return this.getOriginalGrossAmountPLN();
+  }
+
+  getGrossAmountEUR(): number {
+    if (this.corrected) {
+      if (this.isMixedCurrency() && this.correctedAmountEUR !== undefined) {
+        return Number(this.correctedAmountEUR) || 0;
+      }
+      if (!this.isMixedCurrency() && (this.currency || '').toUpperCase() === 'EUR' && this.correctedAmount !== undefined) {
+        return Number(this.correctedAmount) || 0;
+      }
+    }
+    return this.getOriginalGrossAmountEUR();
   }
 
   getVatAmountPLN(): number {
