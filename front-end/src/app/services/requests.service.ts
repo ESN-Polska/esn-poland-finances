@@ -60,6 +60,11 @@ export const EMPTY_ACTION_REQUIRED_SUMMARY: ActionRequiredSummary = {
   topItems: []
 };
 
+export interface BankExportLinkedNumbers {
+  advancesByRequestId?: Record<string, string>;
+  delegationsByRequestId?: Record<string, string>;
+}
+
 export interface BankTransactionItem {
   id: string;
   requestId: string;
@@ -68,6 +73,8 @@ export interface BankTransactionItem {
   invoiceIndex?: number;
   invoiceNumber?: string;
   ksefNumber?: string;
+  advanceNumber?: string;
+  delegationNumber?: string;
   recipientName: string;
   recipientAccount: string;
   cleanRecipientAccount: string;
@@ -178,6 +185,10 @@ export function formatBankTransferTitle(
     invoiceNumber?: string;
     invoiceNumbers?: string[];
     ksefNumber?: string;
+    advanceNumber?: string;
+    delegationNumber?: string;
+    placeholderTag?: string;
+    requestType?: FinancialRequestType;
     displayId?: string;
     requestId?: string;
     applicantName?: string;
@@ -188,29 +199,55 @@ export function formatBankTransferTitle(
   const yearStr = String(context.year || new Date().getFullYear());
   const singleInv = context.invoiceNumber || (context.invoiceNumbers && context.invoiceNumbers.length > 0 ? context.invoiceNumbers[0] : '');
   const multiInvs = context.invoiceNumbers && context.invoiceNumbers.length > 0 ? context.invoiceNumbers.join(', ') : singleInv;
+  const tag = context.placeholderTag !== undefined ? context.placeholderTag.trim() : 'XX';
+  const advNum = (context.advanceNumber || '').trim();
+  const delNum = (context.delegationNumber || '').trim();
+  const hasYearInTemplate = template.includes('{year}');
+  const missingNumFallback = tag ? (hasYearInTemplate ? tag : `${tag}/${yearStr}`) : '';
 
-  let title = template
-    .replace(/{invoiceNumber}/g, singleInv || '—')
-    .replace(/{invoiceNumbers}/g, multiInvs || '—')
-    .replace(/{ksefNumber}/g, context.ksefNumber || '')
-    .replace(/{displayId}/g, context.displayId || '')
-    .replace(/{requestId}/g, context.requestId || '')
-    .replace(/{applicantName}/g, context.applicantName || '')
-    .replace(/{year}/g, yearStr);
+  const applyReplacements = (tmpl: string, invList: string): string => {
+    let out = tmpl
+      .replace(/{invoiceNumber}/g, singleInv || '—')
+      .replace(/{invoiceNumbers}/g, invList || '—')
+      .replace(/{ksefNumber}/g, context.ksefNumber || '')
+      .replace(/{advanceNumber}/g, advNum || missingNumFallback)
+      .replace(/{delegationNumber}/g, delNum || missingNumFallback)
+      .replace(/{displayId}/g, context.displayId || '')
+      .replace(/{requestId}/g, context.requestId || '')
+      .replace(/{applicantName}/g, context.applicantName || '')
+      .replace(/{year}/g, yearStr);
+
+    // Legacy templates saved with e.g. "XX/{year}" or "XX" (without explicit placeholders)
+    const linkedNum =
+      context.requestType === 'ADVANCE_PAYMENT' && !tmpl.includes('{advanceNumber}')
+        ? advNum
+        : context.requestType === 'DELEGATION_SETTLEMENT' && !tmpl.includes('{delegationNumber}')
+          ? delNum
+          : '';
+    if (linkedNum && tag) {
+      const escapedTag = tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedYear = yearStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const withYearRe = new RegExp(`(^|[^\\w])${escapedTag}/${escapedYear}(?=$|[^\\w])`);
+      if (withYearRe.test(out)) {
+        out = out.replace(withYearRe, `$1${linkedNum}`);
+      } else {
+        const standaloneRe = new RegExp(`(^|[^\\w])${escapedTag}(?=$|[^\\w])`);
+        if (standaloneRe.test(out)) {
+          out = out.replace(standaloneRe, `$1${linkedNum}`);
+        }
+      }
+    }
+    return out;
+  };
+
+  let title = applyReplacements(template, multiInvs);
 
   if (title.length > 140 && context.invoiceNumbers && context.invoiceNumbers.length > 1) {
     let currentInvs = [...context.invoiceNumbers];
     while (currentInvs.length > 1 && title.length > 140) {
       currentInvs.pop();
       const shortened = currentInvs.join(', ') + '...';
-      title = template
-        .replace(/{invoiceNumber}/g, singleInv || '—')
-        .replace(/{invoiceNumbers}/g, shortened)
-        .replace(/{ksefNumber}/g, context.ksefNumber || '')
-        .replace(/{displayId}/g, context.displayId || '')
-        .replace(/{requestId}/g, context.requestId || '')
-        .replace(/{applicantName}/g, context.applicantName || '')
-        .replace(/{year}/g, yearStr);
+      title = applyReplacements(template, shortened);
     }
   }
 
@@ -1162,9 +1199,11 @@ export class RequestsService {
    */
   public buildBankTransactions(
     requests: FinancialRequest[],
-    settings?: BankExportSettings
+    settings?: BankExportSettings,
+    linkedNumbers?: BankExportLinkedNumbers
   ): BankTransactionItem[] {
     const s = settings || this.appService.configurations?.bankExportSettings || DEFAULT_BANK_EXPORT_SETTINGS;
+    const placeholderTag = s.unresolvedPlaceholderTag !== undefined ? s.unresolvedPlaceholderTag.trim() : 'XX';
     const transactions: BankTransactionItem[] = [];
 
     for (const req of requests) {
@@ -1414,7 +1453,11 @@ export class RequestsService {
         const advSwift = isAdvEur ? (req.ibanEUR ? (req.swiftBicEUR || '') : (req.swiftBic || '')) : (req.swiftBic || '');
         const cleanAdvAccount = cleanPolishBankAccount(advAccount);
         const reqCurrency = req.currency || 'PLN';
+        const advanceNumber = linkedNumbers?.advancesByRequestId?.[String(req.requestId || '').trim()] || '';
         const title = formatBankTransferTitle(s.advanceTitleTemplate, {
+          advanceNumber,
+          placeholderTag,
+          requestType: req.requestType,
           displayId: req.displayId,
           requestId: req.requestId,
           applicantName,
@@ -1425,6 +1468,7 @@ export class RequestsService {
           requestId: req.requestId,
           displayId: req.displayId,
           requestType: req.requestType,
+          ...(advanceNumber ? { advanceNumber } : {}),
           recipientName: applicantName,
           recipientAccount: advAccount,
           cleanRecipientAccount: cleanAdvAccount,
@@ -1444,7 +1488,11 @@ export class RequestsService {
         const delSwift = isDelEur ? (req.ibanEUR ? (req.swiftBicEUR || '') : (req.swiftBic || '')) : (req.swiftBic || '');
         const cleanDelAccount = cleanPolishBankAccount(delAccount);
         const reqCurrency = req.currency || 'PLN';
+        const delegationNumber = linkedNumbers?.delegationsByRequestId?.[String(req.requestId || '').trim()] || '';
         const title = formatBankTransferTitle(s.delegationTitleTemplate, {
+          delegationNumber,
+          placeholderTag,
+          requestType: req.requestType,
           displayId: req.displayId,
           requestId: req.requestId,
           applicantName,
@@ -1455,6 +1503,7 @@ export class RequestsService {
           requestId: req.requestId,
           displayId: req.displayId,
           requestType: req.requestType,
+          ...(delegationNumber ? { delegationNumber } : {}),
           recipientName: applicantName,
           recipientAccount: delAccount,
           cleanRecipientAccount: cleanDelAccount,

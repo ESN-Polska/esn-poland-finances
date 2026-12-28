@@ -4,10 +4,13 @@ import { ModalController, ToastController } from '@ionic/angular';
 import { TranslateService } from '@ngx-translate/core';
 
 import { AppService } from '@app/app.service';
+import { FinancesService } from '@app/services/finances.service';
 import {
+  BankExportLinkedNumbers,
   BankTransactionItem,
   RequestsService
 } from '@app/services/requests.service';
+import { AppPermission } from '@models/configurations.model';
 import {
   FinancialRequest,
   FinancialRequestType
@@ -50,7 +53,8 @@ export class PayoutsPage implements OnInit, OnDestroy {
     private toastCtrl: ToastController,
     private translate: TranslateService,
     private appService: AppService,
-    private requestsService: RequestsService
+    private requestsService: RequestsService,
+    private financesService: FinancesService
   ) {}
 
   public async ngOnInit(): Promise<void> {
@@ -115,7 +119,7 @@ export class PayoutsPage implements OnInit, OnDestroy {
         return;
       }
       const loaded = await this.requestsService.loadAllRequests();
-      this.processRequests(loaded);
+      await this.processRequests(loaded);
     } catch (err: any) {
       this.showToast(err?.message || 'REQUESTS.LOAD_ERROR', 'danger');
     } finally {
@@ -127,7 +131,7 @@ export class PayoutsPage implements OnInit, OnDestroy {
     try {
       await this.ensureAppReady();
       const loaded = await this.requestsService.loadAllRequests();
-      this.processRequests(loaded);
+      await this.processRequests(loaded);
     } catch (err: any) {
       this.showToast(err?.message || 'REQUESTS.LOAD_ERROR', 'danger');
     } finally {
@@ -137,9 +141,108 @@ export class PayoutsPage implements OnInit, OnDestroy {
     }
   }
 
-  private processRequests(reqs: FinancialRequest[]): void {
+  private canReadAdvances(): boolean {
+    const u = this.appService.currentUser;
+    if (!u) return false;
+    return (
+      u.isAdministrator ||
+      u.isManager ||
+      u.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
+      u.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      u.hasPermission(AppPermission.FINANCES.PARENT) ||
+      u.hasPermission(AppPermission.FINANCES.ADVANCES) ||
+      u.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+      u.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+      u.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      u.hasPermission(AppPermission.FINANCES.LINKS)
+    );
+  }
+
+  private canReadDelegations(): boolean {
+    const u = this.appService.currentUser;
+    if (!u) return false;
+    return (
+      u.isAdministrator ||
+      u.isManager ||
+      u.hasPermission(AppPermission.FINANCES.VIEW_ALL) ||
+      u.hasPermission(AppPermission.FINANCES.MANAGE) ||
+      u.hasPermission(AppPermission.FINANCES.PARENT) ||
+      u.hasPermission(AppPermission.FINANCES.DELEGATIONS) ||
+      u.hasPermission(AppPermission.FINANCES.DOCUMENTS) ||
+      u.hasPermission(AppPermission.FINANCES.SECTIONS) ||
+      u.hasPermission(AppPermission.FINANCES.SUB_BUDGETS) ||
+      u.hasPermission(AppPermission.FINANCES.GRANTS) ||
+      u.hasPermission(AppPermission.FINANCES.BUDGET) ||
+      u.hasPermission(AppPermission.FINANCES.LINKS)
+    );
+  }
+
+  private async loadLinkedSubledgerNumbers(reqs: FinancialRequest[]): Promise<BankExportLinkedNumbers> {
+    const advancesByRequestId: Record<string, string> = {};
+    const delegationsByRequestId: Record<string, string> = {};
+    const currentYear = new Date().getFullYear();
+
+    const approvedAdvances = reqs.filter((r) => r.requestType === 'ADVANCE_PAYMENT');
+    const approvedDelegations = reqs.filter((r) => r.requestType === 'DELEGATION_SETTLEMENT');
+
+    const tasks: Promise<void>[] = [];
+
+    if (approvedAdvances.length > 0 && this.canReadAdvances()) {
+      const years = Array.from(
+        new Set([
+          ...approvedAdvances.map((r) => Number(r.year) || currentYear),
+          currentYear
+        ])
+      );
+      tasks.push(
+        Promise.all(
+          years.map((yr) => this.financesService.getAdvances(yr, { summaryOnly: true }).catch(() => []))
+        ).then((lists) => {
+          for (const adv of lists.flat()) {
+            const reqId = String(adv?.sourceRequestId || '').trim();
+            const advNum = String(adv?.advanceNumber || '').trim();
+            if (reqId && advNum && !advancesByRequestId[reqId]) {
+              advancesByRequestId[reqId] = advNum;
+            }
+          }
+        })
+      );
+    }
+
+    if (approvedDelegations.length > 0 && this.canReadDelegations()) {
+      const years = Array.from(
+        new Set([
+          ...approvedDelegations.map((r) => Number(r.year) || currentYear),
+          currentYear
+        ])
+      );
+      tasks.push(
+        Promise.all(
+          years.map((yr) => this.financesService.getDelegations(yr, { skipSign: true }).catch(() => []))
+        ).then((lists) => {
+          for (const del of lists.flat()) {
+            const reqId = String(del?.sourceRequestId || '').trim();
+            const delNum = String(del?.sequenceNumber || '').trim();
+            if (reqId && delNum && !delegationsByRequestId[reqId]) {
+              delegationsByRequestId[reqId] = delNum;
+            }
+          }
+        })
+      );
+    }
+
+    await Promise.all(tasks);
+    return { advancesByRequestId, delegationsByRequestId };
+  }
+
+  private async processRequests(reqs: FinancialRequest[]): Promise<void> {
     this.allApprovedRequests = (reqs || []).filter(r => r.status === 'APPROVED');
-    this.transactions = this.requestsService.buildBankTransactions(this.allApprovedRequests);
+    const linkedNumbers = await this.loadLinkedSubledgerNumbers(this.allApprovedRequests);
+    this.transactions = this.requestsService.buildBankTransactions(
+      this.allApprovedRequests,
+      undefined,
+      linkedNumbers
+    );
   }
 
   // --- Metrics ---

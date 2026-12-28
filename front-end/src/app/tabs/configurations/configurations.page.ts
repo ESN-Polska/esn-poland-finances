@@ -5018,6 +5018,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     // Sample 3: Advance
     const titleAdv = transliteratePolishToAscii(
       formatBankTransferTitle(s.advanceTitleTemplate, {
+        advanceNumber: '03/2026',
+        placeholderTag: s.unresolvedPlaceholderTag !== undefined ? s.unresolvedPlaceholderTag : 'XX',
+        requestType: 'ADVANCE_PAYMENT',
         displayId: '14/2026',
         requestId: '14/2026',
         applicantName: 'Anna Nowak',
@@ -5026,7 +5029,21 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     ).substring(0, 140);
     const line3 = `1|${sender}|98109010140000071219812999|Anna Nowak||1200,00|${type}|${titleAdv}|${execDate}||`;
 
-    return `${header}\r\n${line1}\r\n${line2}\r\n${line3}`;
+    // Sample 4: Delegation
+    const titleDel = transliteratePolishToAscii(
+      formatBankTransferTitle(s.delegationTitleTemplate, {
+        delegationNumber: '01/09/2026',
+        placeholderTag: s.unresolvedPlaceholderTag !== undefined ? s.unresolvedPlaceholderTag : 'XX',
+        requestType: 'DELEGATION_SETTLEMENT',
+        displayId: '15/2026',
+        requestId: '15/2026',
+        applicantName: 'Piotr Zieliński',
+        year: 2026
+      })
+    ).substring(0, 140);
+    const line4 = `1|${sender}|74109010140000071219812888|Piotr Zielinski||318,40|${type}|${titleDel}|${execDate}||`;
+
+    return `${header}\r\n${line1}\r\n${line2}\r\n${line3}\r\n${line4}`;
   }
 
   // ==========================================
