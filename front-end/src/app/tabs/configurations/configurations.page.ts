@@ -5290,9 +5290,16 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   }
 
   getPresetRulesSummary(preset: FieldPresetOption): string {
+    const posPrefix = this.translate.instant('CONFIGURATIONS.PRESET_SUMMARY_POSITION_PREFIX');
+    const posLabels = (preset?.positionPresetIds || [])
+      .map(id => {
+        const pos = this.getFieldPresets('position').find(p => p.id === id);
+        return pos ? `${posPrefix}: ${this.getPresetPrimaryLabel(pos)}` : `${posPrefix}: ${id}`;
+      })
+      .filter(Boolean);
     const roles = (preset?.rolePatterns || []).map(r => r.trim()).filter(Boolean);
     const users = (preset?.usernames || []).map(u => u.trim()).filter(Boolean);
-    const all = [...roles, ...users];
+    const all = [...posLabels, ...roles, ...users];
     if (all.length === 0) {
       return this.translate.instant('CONFIGURATIONS.PRESET_NO_RULES');
     }
@@ -5300,6 +5307,32 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       return all.join(' · ');
     }
     return `${all.slice(0, 4).join(' · ')} (+${all.length - 4})`;
+  }
+
+  getPresetLinkedPositionWarning(preset: FieldPresetOption): { key: string; color: 'warning' | 'danger' } | null {
+    if (!preset || preset.visibility !== 'RESTRICTED') return null;
+    const ids = preset.positionPresetIds || [];
+    if (ids.length === 0) return null;
+    const allPositions = this.getFieldPresets('position');
+    const hasMissing = ids.some(id => !allPositions.some(p => p.id === id));
+    if (hasMissing) {
+      return { key: 'CONFIGURATIONS.PRESET_MISSING_POSITION_BADGE', color: 'danger' };
+    }
+    const hasHidden = ids.some(id => {
+      const pos = allPositions.find(p => p.id === id);
+      return Boolean(pos && !pos.enabled);
+    });
+    if (hasHidden) {
+      return { key: 'CONFIGURATIONS.PRESET_LINKED_POSITION_HIDDEN_BADGE', color: 'warning' };
+    }
+    const hasPublic = ids.some(id => {
+      const pos = allPositions.find(p => p.id === id);
+      return Boolean(pos && pos.visibility === 'PUBLIC');
+    });
+    if (hasPublic) {
+      return { key: 'CONFIGURATIONS.PRESET_LINKED_POSITION_PUBLIC_BADGE', color: 'warning' };
+    }
+    return null;
   }
 
   private canReadUsersDirectoryForPresets(): boolean {
@@ -5329,10 +5362,12 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
               ...existing,
               label: { ...(existing.label || { pl: '', en: '' }) },
               rolePatterns: existing.rolePatterns ? [...existing.rolePatterns] : undefined,
-              usernames: existing.usernames ? [...existing.usernames] : undefined
+              usernames: existing.usernames ? [...existing.usernames] : undefined,
+              positionPresetIds: existing.positionPresetIds ? [...existing.positionPresetIds] : undefined
             }
           : undefined,
         existingPresets: this.getFieldPresets(kind),
+        positionPresets: kind === 'sourceOfFunding' ? this.getFieldPresets('position') : [],
         roleOptions: this.getActiveOAuthRoleOptions(),
         allUsers: this.canReadUsersDirectoryForPresets() ? this.allDirectoryUsers : []
       }
@@ -5378,6 +5413,45 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   async deleteFieldPreset(kind: 'position' | 'sourceOfFunding', preset: FieldPresetOption): Promise<void> {
     if (!this.canModifyRequestsConfig()) return;
     const label = this.getPresetPrimaryLabel(preset);
+
+    const linkedFunding =
+      kind === 'position'
+        ? this.getFieldPresets('sourceOfFunding').filter(f =>
+            (f.positionPresetIds || []).includes(preset.id)
+          )
+        : [];
+
+    const blockingFunding = linkedFunding.filter(f => {
+      if (f.visibility !== 'RESTRICTED') return false;
+      const remainingRoles = (f.rolePatterns || []).length;
+      const remainingUsers = (f.usernames || []).length;
+      const remainingPositions = (f.positionPresetIds || []).filter(id => id !== preset.id).length;
+      return remainingRoles === 0 && remainingUsers === 0 && remainingPositions === 0;
+    });
+
+    if (blockingFunding.length > 0) {
+      const names = blockingFunding.map(f => this.getPresetPrimaryLabel(f)).join(', ');
+      const buttons: any[] = [{ text: this.translate.instant('COMMON.OK'), role: 'cancel' }];
+      if (preset.enabled) {
+        buttons.unshift({
+          text: this.translate.instant('CONFIGURATIONS.PRESET_HIDE_INSTEAD'),
+          handler: async () => {
+            await this.toggleFieldPreset(kind, preset, false);
+          }
+        });
+      }
+      const blockedAlert = await this.alertCtrl.create({
+        header: this.translate.instant('CONFIGURATIONS.PRESET_DELETE_BLOCKED_TITLE'),
+        message: this.translate.instant('CONFIGURATIONS.PRESET_DELETE_BLOCKED_MSG', {
+          name: label,
+          sources: names
+        }),
+        buttons
+      });
+      await blockedAlert.present();
+      return;
+    }
+
     const buttons: any[] = [{ text: this.translate.instant('COMMON.CANCEL'), role: 'cancel' }];
     if (preset.enabled) {
       buttons.push({
@@ -5396,12 +5470,34 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         const next = (updated.requestsConfig[key] || []).filter(item => item.id !== preset.id);
         updated.requestsConfig[key] = next;
         this.configurations.requestsConfig[key] = [...next];
+
+        if (kind === 'position' && linkedFunding.length > 0 && Array.isArray(updated.requestsConfig.sourceOfFundingPresets)) {
+          const nextFunding = updated.requestsConfig.sourceOfFundingPresets.map(f => {
+            if (!(f.positionPresetIds || []).includes(preset.id)) return f;
+            return {
+              ...f,
+              positionPresetIds: (f.positionPresetIds || []).filter(id => id !== preset.id)
+            };
+          });
+          updated.requestsConfig.sourceOfFundingPresets = nextFunding;
+          this.configurations.requestsConfig.sourceOfFundingPresets = [...nextFunding];
+        }
+
         await this.updateConfigurations(updated);
       }
     });
+
+    const confirmMessage =
+      linkedFunding.length > 0
+        ? this.translate.instant('CONFIGURATIONS.PRESET_DELETE_UNLINK_CONFIRM', {
+            name: label,
+            sources: linkedFunding.map(f => this.getPresetPrimaryLabel(f)).join(', ')
+          })
+        : this.translate.instant('CONFIGURATIONS.PRESET_DELETE_CONFIRM', { name: label });
+
     const alert = await this.alertCtrl.create({
       header: this.translate.instant('CONFIGURATIONS.PRESET_DELETE_TITLE'),
-      message: this.translate.instant('CONFIGURATIONS.PRESET_DELETE_CONFIRM', { name: label }),
+      message: confirmMessage,
       buttons
     });
     await alert.present();

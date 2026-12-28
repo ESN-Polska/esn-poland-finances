@@ -1136,3 +1136,238 @@ test('Document export defaults, strict empty preservation, NIP checksum validati
     env.restore();
   }
 });
+
+test('sourceOfFundingPresets inherit access from linked positionPresets (OR, disabled, PUBLIC, guest isolation, validation, API resolution)', async () => {
+  const positionPresets = [
+    {
+      id: 'pos-treasurer',
+      label: { pl: 'Skarbnik sekcji', en: 'Section Treasurer' },
+      enabled: true,
+      visibility: 'RESTRICTED' as const,
+      rolePatterns: ['*:section-treasurer'],
+      usernames: ['explicit.pos']
+    },
+    {
+      id: 'pos-hidden',
+      label: { pl: 'Ukryte stanowisko', en: 'Hidden Position' },
+      enabled: false,
+      visibility: 'RESTRICTED' as const,
+      rolePatterns: ['*:section-active_member'],
+      usernames: []
+    },
+    {
+      id: 'pos-public',
+      label: { pl: 'Członek', en: 'Member' },
+      enabled: true,
+      visibility: 'PUBLIC' as const
+    }
+  ];
+
+  const fundByPos = {
+    id: 'fund-by-pos',
+    label: { pl: 'Fundusz skarbników', en: 'Treasurers Fund' },
+    enabled: true,
+    visibility: 'RESTRICTED' as const,
+    rolePatterns: [],
+    usernames: [],
+    positionPresetIds: ['pos-treasurer']
+  };
+  const fundOrDirect = {
+    id: 'fund-or-direct',
+    label: { pl: 'Fundusz OR', en: 'OR Fund' },
+    enabled: true,
+    visibility: 'RESTRICTED' as const,
+    rolePatterns: ['PL:country-treasurer'],
+    usernames: [],
+    positionPresetIds: ['pos-treasurer']
+  };
+  const fundByHidden = {
+    id: 'fund-by-hidden',
+    label: { pl: 'Fundusz ukryty', en: 'Hidden Fund' },
+    enabled: true,
+    visibility: 'RESTRICTED' as const,
+    rolePatterns: [],
+    usernames: [],
+    positionPresetIds: ['pos-hidden']
+  };
+  const fundByPublic = {
+    id: 'fund-by-public',
+    label: { pl: 'Fundusz z publicznego', en: 'Public-linked Fund' },
+    enabled: true,
+    visibility: 'RESTRICTED' as const,
+    rolePatterns: [],
+    usernames: [],
+    positionPresetIds: ['pos-public']
+  };
+
+  // Role inherited from linked position
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: ['PL-WAW:section-treasurer'] }, fundByPos, positionPresets),
+    true
+  );
+  // Username inherited from linked position
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: [], preferredUsername: 'explicit.pos' }, fundByPos, positionPresets),
+    true
+  );
+  // User without linked position access denied
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: ['PL-WAW:section-active_member'], preferredUsername: 'other' }, fundByPos, positionPresets),
+    false
+  );
+  // OR with direct rule
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: ['PL:country-treasurer'] }, fundOrDirect, positionPresets),
+    true
+  );
+  // Disabled linked position grants NO access
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: ['PL-WAW:section-active_member'] }, fundByHidden, positionPresets),
+    false
+  );
+  // PUBLIC linked position grants signed-in user, NOT guest
+  assert.equal(
+    matchesFieldPreset({ extendedRoles: [] }, fundByPublic, positionPresets),
+    true
+  );
+  assert.equal(
+    matchesFieldPreset({ isGuest: true }, fundByPublic, positionPresets),
+    false
+  );
+
+  // cleanFieldPresetOption strips positionPresetIds on positionPresets
+  const cleanedCfg = new Configurations({
+    PK: '1',
+    requestsConfig: {
+      maxDocumentsPerRequest: 30,
+      maxFinancialAmount: 10000000,
+      positionPresets: [
+        {
+          id: 'pos-a',
+          label: { pl: 'Pos A', en: '' },
+          enabled: true,
+          visibility: 'RESTRICTED',
+          rolePatterns: ['*:section-treasurer'],
+          positionPresetIds: ['pos-b']
+        }
+      ],
+      sourceOfFundingPresets: [
+        {
+          id: 'fund-ok',
+          label: { pl: 'OK', en: '' },
+          enabled: true,
+          visibility: 'RESTRICTED',
+          rolePatterns: [],
+          usernames: [],
+          positionPresetIds: ['pos-a']
+        },
+        {
+          id: 'fund-bad-ref',
+          label: { pl: 'BadRef', en: '' },
+          enabled: true,
+          visibility: 'RESTRICTED',
+          rolePatterns: [],
+          usernames: [],
+          positionPresetIds: ['does-not-exist']
+        },
+        {
+          id: 'fund-empty',
+          label: { pl: 'Empty', en: '' },
+          enabled: true,
+          visibility: 'RESTRICTED',
+          rolePatterns: [],
+          usernames: [],
+          positionPresetIds: []
+        }
+      ]
+    }
+  });
+  assert.equal(cleanedCfg.requestsConfig.positionPresets?.[0].positionPresetIds, undefined);
+  const errs = cleanedCfg.validate();
+  assert.ok(errs.includes('requestsConfig.sourceOfFundingPresets.positionPresetIds'));
+  assert.ok(errs.includes('requestsConfig.sourceOfFundingPresets.rules'));
+
+  // Valid config with funding preset using ONLY positionPresetIds passes validate()
+  const validOnlyPos = new Configurations({
+    PK: '1',
+    requestsConfig: {
+      maxDocumentsPerRequest: 30,
+      maxFinancialAmount: 10000000,
+      positionPresets,
+      sourceOfFundingPresets: [fundByPos]
+    }
+  });
+  assert.equal(
+    validOnlyPos.validate().filter(e => e.startsWith('requestsConfig.sourceOfFundingPresets')).length,
+    0
+  );
+
+  // GET /configurations resolves availableSourceOfFundingPresets using positionPresets and hides raw rules
+  const env = createMockAwsEnvironment();
+  try {
+    seedStandardConfigs(env, {
+      requestsConfig: {
+        maxDocumentsPerRequest: 30,
+        maxFinancialAmount: 10000000,
+        positionPresets,
+        sourceOfFundingPresets: [fundByPos, fundByHidden]
+      }
+    });
+    env.seedTable(TEST_TABLES.users, [
+      {
+        userId: 'treasurer-1',
+        email: 'tr@esn.pl',
+        preferredUsername: 'tr1',
+        extendedRoles: ['PL-WAW:section-treasurer'],
+        roles: ['section-treasurer']
+      },
+      {
+        userId: 'member-1',
+        email: 'mem@esn.pl',
+        preferredUsername: 'mem1',
+        extendedRoles: ['PL-WAW:section-active_member'],
+        roles: ['section-active_member']
+      }
+    ]);
+
+    const trRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/configurations',
+        user: {
+          userId: 'treasurer-1',
+          email: 'tr@esn.pl',
+          preferredUsername: 'tr1',
+          extendedRoles: ['PL-WAW:section-treasurer'],
+          roles: ['section-treasurer']
+        }
+      })
+    );
+    assert.equal(trRes.statusCode, 200);
+    assert.equal(trRes.body.requestsConfig.sourceOfFundingPresets, undefined);
+    assert.deepEqual(
+      (trRes.body.requestsConfig.availableSourceOfFundingPresets || []).map((e: any) => e.id),
+      ['fund-by-pos']
+    );
+
+    const memRes = await invokeHttpHandler(
+      configHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/configurations',
+        user: {
+          userId: 'member-1',
+          email: 'mem@esn.pl',
+          preferredUsername: 'mem1',
+          extendedRoles: ['PL-WAW:section-active_member'],
+          roles: ['section-active_member']
+        }
+      })
+    );
+    assert.equal(memRes.statusCode, 200);
+    assert.deepEqual(memRes.body.requestsConfig.availableSourceOfFundingPresets || [], []);
+  } finally {
+    env.restore();
+  }
+});

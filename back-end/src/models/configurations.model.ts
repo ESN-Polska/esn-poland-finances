@@ -325,6 +325,8 @@ export interface FieldPresetOption {
   rolePatterns?: string[];
   /** ESN Accounts handles (preferredUsername / nickname, lowercase) */
   usernames?: string[];
+  /** Only on sourceOfFundingPresets: inherit access from any enabled linked position preset (OR logic) */
+  positionPresetIds?: string[];
 }
 
 export interface FieldPresetLabelEntry {
@@ -393,7 +395,10 @@ export function resolveFieldPresetLabel(
   return String(lang || 'pl').toLowerCase().startsWith('en') ? (en || pl) : (pl || en);
 }
 
-export function cleanFieldPresetOption(raw: any): FieldPresetOption {
+export function cleanFieldPresetOption(
+  raw: any,
+  options?: { allowPositionPresetIds?: boolean }
+): FieldPresetOption {
   const src = raw && typeof raw === 'object' ? raw : {};
   const id = typeof src.id === 'string' ? src.id.trim() : '';
   const label = cleanLocalizedPresetLabel(src.label);
@@ -425,13 +430,30 @@ export function cleanFieldPresetOption(raw: any): FieldPresetOption {
     }
   }
 
+  const positionPresetIds: string[] = [];
+  if (options?.allowPositionPresetIds && Array.isArray(src.positionPresetIds)) {
+    const seenPosIds = new Set<string>();
+    for (const entry of src.positionPresetIds) {
+      const val = String(entry ?? '').trim();
+      if (!val || seenPosIds.has(val)) continue;
+      seenPosIds.add(val);
+      positionPresetIds.push(val);
+    }
+  }
+
   const out: FieldPresetOption = { id, label, enabled, visibility };
   if (visibility === 'RESTRICTED') {
     out.rolePatterns = rolePatterns;
     out.usernames = usernames;
+    if (options?.allowPositionPresetIds) {
+      out.positionPresetIds = positionPresetIds;
+    }
   } else {
     if (rolePatterns.length) out.rolePatterns = rolePatterns;
     if (usernames.length) out.usernames = usernames;
+    if (options?.allowPositionPresetIds && positionPresetIds.length) {
+      out.positionPresetIds = positionPresetIds;
+    }
   }
   return out;
 }
@@ -453,7 +475,8 @@ export interface FieldPresetMatchUser {
 
 export function matchesFieldPreset(
   user: FieldPresetMatchUser | null | undefined,
-  preset: FieldPresetOption
+  preset: FieldPresetOption,
+  positionPresets?: FieldPresetOption[] | null
 ): boolean {
   if (!preset || !preset.enabled) return false;
   if (preset.visibility === 'PUBLIC') return true;
@@ -476,6 +499,20 @@ export function matchesFieldPreset(
     const pref = String(user.preferredUsername || '').trim().toLowerCase();
     const nick = String(user.nickname || '').trim().toLowerCase();
     if ((pref && normalizedSet.has(pref)) || (nick && normalizedSet.has(nick))) {
+      return true;
+    }
+  }
+
+  const linkedPosIds = Array.isArray(preset.positionPresetIds) ? preset.positionPresetIds : [];
+  if (linkedPosIds.length > 0 && Array.isArray(positionPresets) && positionPresets.length > 0) {
+    const posById = new Map(positionPresets.filter(p => p && p.id).map(p => [p.id, p]));
+    if (
+      linkedPosIds.some(posId => {
+        const pos = posById.get(posId);
+        // Intentionally omit 3rd argument to prevent any recursive chaining
+        return Boolean(pos && pos.enabled && matchesFieldPreset(user, pos));
+      })
+    ) {
       return true;
     }
   }
@@ -510,12 +547,17 @@ function dedupeFieldPresetEntries(items: any[]): FieldPresetLabelEntry[] {
 export function resolveFieldPresetEntries(
   presets: FieldPresetOption[] | undefined | null,
   user: FieldPresetMatchUser | null | undefined,
-  extraIncludeIds?: string[]
+  extraIncludeIds?: string[],
+  positionPresets?: FieldPresetOption[] | null
 ): FieldPresetLabelEntry[] {
   if (!Array.isArray(presets) || presets.length === 0) return [];
   const extraSet = new Set((extraIncludeIds || []).map(id => String(id || '').trim()).filter(Boolean));
   const matched = presets
-    .filter(preset => preset && (matchesFieldPreset(user, preset) || (preset.id && extraSet.has(preset.id))))
+    .filter(
+      preset =>
+        preset &&
+        (matchesFieldPreset(user, preset, positionPresets) || (preset.id && extraSet.has(preset.id)))
+    )
     .map(preset => ({ id: preset.id, label: preset.label }));
   return dedupeFieldPresetEntries(matched);
 }
@@ -1563,12 +1605,12 @@ export class Configurations extends Resource {
     };
     if (Array.isArray(x.requestsConfig?.positionPresets)) {
       this.requestsConfig.positionPresets = x.requestsConfig.positionPresets.map((item: any) =>
-        cleanFieldPresetOption(item)
+        cleanFieldPresetOption(item, { allowPositionPresetIds: false })
       );
     }
     if (Array.isArray(x.requestsConfig?.sourceOfFundingPresets)) {
       this.requestsConfig.sourceOfFundingPresets = x.requestsConfig.sourceOfFundingPresets.map((item: any) =>
-        cleanFieldPresetOption(item)
+        cleanFieldPresetOption(item, { allowPositionPresetIds: true })
       );
     }
     if (Array.isArray(x.requestsConfig?.availablePositionPresets)) {
@@ -2142,7 +2184,17 @@ export class Configurations extends Resource {
         errors.push('requestsConfig.maxFinancialAmount');
       }
 
-      const validatePresetList = (list: FieldPresetOption[] | undefined, fieldPath: string) => {
+      const validPositionIds = new Set(
+        (Array.isArray(this.requestsConfig.positionPresets) ? this.requestsConfig.positionPresets : [])
+          .map(p => (typeof p?.id === 'string' ? p.id.trim() : ''))
+          .filter(Boolean)
+      );
+
+      const validatePresetList = (
+        list: FieldPresetOption[] | undefined,
+        fieldPath: string,
+        allowPositionRefs: boolean
+      ) => {
         if (list === undefined) return;
         if (!Array.isArray(list)) {
           errors.push(fieldPath);
@@ -2173,7 +2225,15 @@ export class Configurations extends Resource {
           }
           const rolePatterns = Array.isArray(preset.rolePatterns) ? preset.rolePatterns : [];
           const usernames = Array.isArray(preset.usernames) ? preset.usernames : [];
-          if (preset.visibility === 'RESTRICTED' && rolePatterns.length === 0 && usernames.length === 0) {
+          const positionPresetIds = allowPositionRefs && Array.isArray(preset.positionPresetIds)
+            ? preset.positionPresetIds
+            : [];
+          if (
+            preset.visibility === 'RESTRICTED' &&
+            rolePatterns.length === 0 &&
+            usernames.length === 0 &&
+            positionPresetIds.length === 0
+          ) {
             errors.push(`${fieldPath}.rules`);
           }
           for (const rp of rolePatterns) {
@@ -2181,11 +2241,18 @@ export class Configurations extends Resource {
               errors.push(`${fieldPath}.rolePatterns`);
             }
           }
+          if (allowPositionRefs) {
+            for (const posId of positionPresetIds) {
+              if (!posId || !validPositionIds.has(posId)) {
+                errors.push(`${fieldPath}.positionPresetIds`);
+              }
+            }
+          }
         }
       };
 
-      validatePresetList(this.requestsConfig.positionPresets, 'requestsConfig.positionPresets');
-      validatePresetList(this.requestsConfig.sourceOfFundingPresets, 'requestsConfig.sourceOfFundingPresets');
+      validatePresetList(this.requestsConfig.positionPresets, 'requestsConfig.positionPresets', false);
+      validatePresetList(this.requestsConfig.sourceOfFundingPresets, 'requestsConfig.sourceOfFundingPresets', true);
     }
 
     if (this.exportOrganisationNip && !isValidPolishNip(this.exportOrganisationNip)) {
