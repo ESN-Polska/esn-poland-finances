@@ -6,7 +6,6 @@ import { Configurations, isGuestInvitationExpired } from '../models/configuratio
 import { findCountryMatch, resolveCountriesForSections } from '../services/esnCountries';
 import {
   isUserBlocked,
-  isUserLockedOut,
   loadConfigurationsAndApplyPermissions
 } from '../services/controllerAuth';
 import { getDdbRecordOrNull, isDdbNotFoundError, toPlainObject } from '../utils/ddbHelpers';
@@ -487,7 +486,7 @@ class Login extends ResourceController {
       return;
     }
 
-    if (isUserLockedOut(user, configurations)) {
+    if (configurations.appLocked && !user.isAdministrator) {
       this.logger.warn('Login rejected: application is locked', { userId: user.userId });
       await writeAuditLog(ddb, {
         level: 'WARN',
@@ -598,9 +597,21 @@ class Login extends ResourceController {
     });
 
     const userData = toPlainObject(user);
-    const minIatEpoch = existingUserRecord?.tokensValidAfter
+    const nowEpoch = Math.floor(Date.now() / 1000);
+    const userTokensValidAfterEpoch = existingUserRecord?.tokensValidAfter
       ? Math.floor(new Date(existingUserRecord.tokensValidAfter).getTime() / 1000)
       : undefined;
+    const rawAppLockedAtEpoch = configurations.appLockedAt
+      ? Math.floor(new Date(configurations.appLockedAt).getTime() / 1000)
+      : undefined;
+    const appLockedAtEpoch =
+      rawAppLockedAtEpoch !== undefined && !Number.isNaN(rawAppLockedAtEpoch) && rawAppLockedAtEpoch <= nowEpoch + 5
+        ? rawAppLockedAtEpoch
+        : undefined;
+    const validEpochs = [userTokensValidAfterEpoch, appLockedAtEpoch].filter(
+      (e): e is number => typeof e === 'number' && !Number.isNaN(e)
+    );
+    const minIatEpoch = validEpochs.length > 0 ? Math.max(...validEpochs) : undefined;
     const token = await signAppJwt(
       buildJwtUserClaims(user),
       JWT_EXPIRE_TIME,
@@ -817,13 +828,21 @@ class Login extends ResourceController {
     }
 
     const userData = toPlainObject(guestUser);
+    const nowEpoch = Math.floor(Date.now() / 1000);
     const guestTokensValidAfterEpoch = existingGuestRecord?.tokensValidAfter
       ? Math.floor(new Date(existingGuestRecord.tokensValidAfter).getTime() / 1000)
       : undefined;
     const invitationRotatedAtEpoch = invitation.tokenRotatedAt
       ? Math.floor(new Date(invitation.tokenRotatedAt).getTime() / 1000)
       : undefined;
-    const validGuestEpochs = [guestTokensValidAfterEpoch, invitationRotatedAtEpoch].filter(
+    const rawAppLockedAtEpoch = configurations.appLockedAt
+      ? Math.floor(new Date(configurations.appLockedAt).getTime() / 1000)
+      : undefined;
+    const appLockedAtEpoch =
+      rawAppLockedAtEpoch !== undefined && !Number.isNaN(rawAppLockedAtEpoch) && rawAppLockedAtEpoch <= nowEpoch + 5
+        ? rawAppLockedAtEpoch
+        : undefined;
+    const validGuestEpochs = [guestTokensValidAfterEpoch, invitationRotatedAtEpoch, appLockedAtEpoch].filter(
       (e): e is number => typeof e === 'number' && !Number.isNaN(e)
     );
     const minIatEpoch = validGuestEpochs.length > 0 ? Math.max(...validGuestEpochs) : undefined;

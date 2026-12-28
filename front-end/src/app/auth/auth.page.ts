@@ -268,8 +268,7 @@ export class AuthPage implements OnInit {
           '';
         const isSuspendedErr = String(rawErr).toLowerCase().includes('suspended');
         const isLockedErr =
-          !isSuspendedErr &&
-          (err?.status === 403 || String(rawErr).toLowerCase().includes('locked'));
+          !isSuspendedErr && String(rawErr).toLowerCase().includes('locked');
 
         let errorMsgKey = 'AUTH.LOGIN_FAILED';
         let errorColor = 'danger';
@@ -366,6 +365,8 @@ export class AuthPage implements OnInit {
         this.guestErrorKey = 'AUTH.GUEST_ERROR_USED';
       } else if (msg.includes('disabled')) {
         this.guestErrorKey = 'AUTH.GUEST_ERROR_DISABLED';
+      } else if (msg.includes('locked')) {
+        this.guestErrorKey = 'AUTH.APP_LOCKED_NON_ADMIN_ERROR';
       } else {
         this.guestErrorKey = 'AUTH.GUEST_ERROR_INVALID';
       }

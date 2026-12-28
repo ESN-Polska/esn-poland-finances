@@ -468,14 +468,14 @@ export class AppService {
       const payload = this.parseTokenPayload(this.currentToken);
       if (payload?.iat) {
         const lockedAtEpoch = Math.floor(new Date(this.configurations.appLockedAt).getTime() / 1000);
-        if (payload.iat < lockedAtEpoch) {
+        if (payload.iat <= lockedAtEpoch) {
           isSessionRevoked = true;
         }
       }
     }
 
     if (isLocked || isSessionRevoked) {
-      await this.logout('lock');
+      await this.logout(isLocked ? 'lock' : false);
       return true;
     }
 
