@@ -778,11 +778,60 @@ class AccountingDocumentsRC extends ResourceController {
       doc.compensatedAmount = existingDoc.compensatedAmount || 0;
     }
 
+    const isActiveStatus = (st?: string) => st !== 'CANCELLED' && st !== 'DRAFT';
+    const prevAdvId = existingDoc?.paymentOrigin === 'ADVANCE'
+      ? String(existingDoc.linkedAdvanceId || existingDoc.advanceId || '').trim()
+      : '';
+    const nextAdvId = doc.paymentOrigin === 'ADVANCE'
+      ? String(doc.linkedAdvanceId || doc.advanceId || '').trim()
+      : '';
+
+    if (prevAdvId && prevAdvId !== nextAdvId) {
+      const prevAdvRaw = await ddb
+        .get({ TableName: DDB_TABLES.subledgers, Key: { id: prevAdvId } })
+        .catch(() => null);
+      if (prevAdvRaw?.year) {
+        assertYearOpenForMutation(this.configurations, Number(prevAdvRaw.year), (s) => {
+          this.returnStatusCode = s;
+        });
+      }
+    }
+
+    if (doc.paymentOrigin === 'ADVANCE') {
+      if (!nextAdvId) {
+        this.returnStatusCode = 400;
+        throw new HandledError('Linked advance is required when payment origin is ADVANCE');
+      }
+      const advanceImpactChanged =
+        !existingDoc ||
+        prevAdvId !== nextAdvId ||
+        isActiveStatus(existingDoc.status) !== isActiveStatus(doc.status) ||
+        Math.abs((Number(existingDoc.linkedAdvanceAmount) || 0) - (Number(doc.linkedAdvanceAmount) || 0)) > 0.005 ||
+        Math.abs((Number(existingDoc.grossAmount) || 0) - (Number(doc.grossAmount) || 0)) > 0.005 ||
+        Math.abs((Number(existingDoc.netAmount) || 0) - (Number(doc.netAmount) || 0)) > 0.005 ||
+        (existingDoc.currency || 'PLN').toUpperCase() !== (doc.currency || 'PLN').toUpperCase() ||
+        Math.abs((Number(existingDoc.exchangeRate) || 0) - (Number(doc.exchangeRate) || 0)) > 1e-6;
+
+      if (advanceImpactChanged) {
+        const targetAdvRaw = await ddb
+          .get({ TableName: DDB_TABLES.subledgers, Key: { id: nextAdvId } })
+          .catch(() => null);
+        if (prevAdvId !== nextAdvId && (!targetAdvRaw || targetAdvRaw.subledgerType !== 'advances')) {
+          this.returnStatusCode = 400;
+          throw new HandledError('Selected advance does not exist');
+        }
+        if (targetAdvRaw?.year) {
+          assertYearOpenForMutation(this.configurations, Number(targetAdvRaw.year), (s) => {
+            this.returnStatusCode = s;
+          });
+        }
+      }
+    }
+
     const prevGrantBaseDate = existingDoc
       ? String(existingDoc.saleDate || existingDoc.issuedOn || '').substring(0, 10)
       : '';
     const nextGrantBaseDate = String(doc.saleDate || doc.issuedOn || '').substring(0, 10);
-    const isActiveStatus = (st?: string) => st !== 'CANCELLED' && st !== 'DRAFT';
     const grantPrepared = await validateAndPrepareEntityGrantAllocations({
       ddb,
       tables: {
@@ -930,6 +979,23 @@ class AccountingDocumentsRC extends ResourceController {
       if ((existingRecord.linkedCompensations || []).length > 0) {
         this.returnStatusCode = 400;
         throw new HandledError('Cannot delete document linked to active compensations. Edit or delete the compensation first.');
+      }
+      if (
+        existingRecord.status !== 'CANCELLED' &&
+        existingRecord.status !== 'DRAFT' &&
+        existingRecord.paymentOrigin === 'ADVANCE'
+      ) {
+        const advId = String(existingRecord.linkedAdvanceId || existingRecord.advanceId || '').trim();
+        if (advId) {
+          const advRaw = await ddb
+            .get({ TableName: DDB_TABLES.subledgers, Key: { id: advId } })
+            .catch(() => null);
+          if (advRaw?.year) {
+            assertYearOpenForMutation(this.configurations, Number(advRaw.year), (s) => {
+              this.returnStatusCode = s;
+            });
+          }
+        }
       }
       if ((existingRecord.documentRelations || []).length > 0) {
         try {

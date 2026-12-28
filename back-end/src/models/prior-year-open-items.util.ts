@@ -111,6 +111,7 @@ export function buildPriorYearOpenItemsReport(params: {
 
   const advances: PriorYearOpenAdvanceItem[] = [];
   const invoices: PriorYearOpenInvoiceItem[] = [];
+  const seenCorrectionGroupIds = new Set<string>();
 
   for (const yr of validSourceYears) {
     const yearAdvances = Array.isArray(advancesByYear?.[yr]) ? advancesByYear[yr] : [];
@@ -130,9 +131,18 @@ export function buildPriorYearOpenItemsReport(params: {
       });
     }
 
-    const yearDocs = Array.isArray(documentsByYear?.[yr]) ? documentsByYear[yr] : [];
+    const rawYearDocs = Array.isArray(documentsByYear?.[yr]) ? documentsByYear[yr] : [];
+    const yearDocs = [...rawYearDocs].sort((a, b) => {
+      const aIsRoot = Boolean(a?.correctionGroupId && a?.id === a.correctionGroupId) ? 0 : 1;
+      const bIsRoot = Boolean(b?.correctionGroupId && b?.id === b.correctionGroupId) ? 0 : 1;
+      return aIsRoot - bIsRoot;
+    });
     for (const doc of yearDocs) {
       if (!doc) continue;
+      const hasCorrectionGroup =
+        Boolean(doc.correctionGroupId) && (doc.correctionGroupMembers?.length || 0) > 1;
+      const groupId = hasCorrectionGroup ? String(doc.correctionGroupId) : '';
+      if (groupId && seenCorrectionGroupIds.has(groupId)) continue;
       if (doc.status === 'CANCELLED' || doc.status === 'DRAFT' || doc.status === 'PAID') continue;
 
       const recon = evaluateDocumentReconciliation(doc, isGrossMode);
@@ -141,6 +151,10 @@ export function buildPriorYearOpenItemsReport(params: {
 
       const remaining = round2(Math.max(0, Math.abs(recon.effectiveGrossAmount) - Math.abs(recon.paidAmount)));
       if (remaining <= 0.01 && docStatus !== 'UNPAID' && docStatus !== 'PARTIALLY_PAID') continue;
+
+      if (groupId) {
+        seenCorrectionGroupIds.add(groupId);
+      }
 
       const deadline = (doc.paymentDeadline || '').trim().substring(0, 10);
       const isOverdue = Boolean(deadline && /^\d{4}-\d{2}-\d{2}$/.test(deadline) && deadline < todayIso);

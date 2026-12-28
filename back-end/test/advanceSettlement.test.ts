@@ -19,7 +19,8 @@ import {
   getUserUploadOwnerTag,
   subledgerContainsS3Key
 } from '../src/services/attachmentCleanup';
-import { applyDocsSummaryToAdvance } from '../src/services/financesSync';
+import { applyDocsSummaryToAdvance, syncTransactionToTargets } from '../src/services/financesSync';
+import { BankTransactionRecord } from '../src/models/cashflow-transaction.model';
 import { DocumentRecord } from '../src/models/accounting-document.model';
 
 function seedAdvanceFixture(env: MockAwsEnvironment) {
@@ -518,6 +519,242 @@ test('closed-year guard and state machine rules on advance settlement endpoints'
       })
     );
     assert.equal(overwriteSubmitted.statusCode, 409);
+  } finally {
+    env.restore();
+  }
+});
+
+test('Advance delete unlinks open-year documents, rejects closed-year documents (409), applyDocsSummaryToAdvance caps by compensation, and syncTransactionToTargets clears settledDate', async () => {
+  // 1. applyDocsSummaryToAdvance caps linkedAdvanceAmount at grossAmount - compensatedAmount
+  const adv = new AdvanceRecord({
+    id: 'adv_cap_1',
+    year: 2026,
+    advanceNumber: '15/2026',
+    recipientName: 'Jan Kowalski',
+    payoutDate: '2026-05-01',
+    payoutGrossAmount: 1000,
+    currency: 'PLN'
+  });
+  const compensatedDoc = new DocumentRecord({
+    id: 'doc_comp_1',
+    year: 2026,
+    invoiceNumber: 'FV/COMP/1',
+    issuedBy: 'Vendor',
+    issuedOn: '2026-05-05',
+    grossAmount: 500,
+    netAmount: 500,
+    linkedCompensations: [{ compensationId: 'comp_1', amount: 200 }],
+    linkedAdvanceAmount: 450,
+    currency: 'PLN',
+    paymentOrigin: 'ADVANCE',
+    linkedAdvanceId: 'adv_cap_1'
+  });
+  const cappedAdv = applyDocsSummaryToAdvance(adv, [compensatedDoc], 4.3, []);
+  assert.equal(cappedAdv.usedGrossAmount, 300);
+  assert.equal(cappedAdv.remainingBalance, 700);
+  assert.equal(cappedAdv.settledDocumentSummaries?.[0]?.allocatedAmount, 300);
+
+  // 2. syncTransactionToTargets clears settledDate when unsettling an advance
+  const env = createMockAwsEnvironment();
+  try {
+    seedAdvanceFixture(env);
+    const cfg = env.getItem(TEST_TABLES.configurations, '1');
+    cfg.financesConfig = { closedYears: { '2025': { isClosed: true } } };
+    env.seedTable(TEST_TABLES.configurations, [cfg]);
+
+    env.seedTable(TEST_TABLES.subledgers, [
+      {
+        id: 'adv_settled_by_tx',
+        subledgerType: 'advances',
+        year: 2026,
+        advanceNumber: '20/2026',
+        recipientName: 'Owner User',
+        payoutGrossAmount: 500,
+        usedGrossAmount: 300,
+        remainingBalance: 200,
+        currency: 'PLN',
+        payoutDate: '2026-05-01',
+        settlementTxId: 'tx_ret_1',
+        isSettled: true,
+        settledDate: '2026-05-10'
+      },
+      {
+        id: 'adv_del_open',
+        subledgerType: 'advances',
+        year: 2026,
+        advanceNumber: '21/2026',
+        recipientName: 'Owner User',
+        payoutGrossAmount: 400,
+        currency: 'PLN',
+        payoutDate: '2026-06-01',
+        isSettled: false
+      },
+      {
+        id: 'adv_del_closed_doc',
+        subledgerType: 'advances',
+        year: 2026,
+        advanceNumber: '22/2026',
+        recipientName: 'Owner User',
+        payoutGrossAmount: 400,
+        currency: 'PLN',
+        payoutDate: '2026-06-01',
+        isSettled: false
+      }
+    ]);
+
+    env.seedTable(TEST_TABLES.documents, [
+      {
+        id: 'doc_open_linked',
+        year: 2026,
+        documentType: 'COST',
+        status: 'PAID',
+        invoiceNumber: 'FV/2026/OPEN',
+        issuedOn: '2026-06-02',
+        grossAmount: 400,
+        netAmount: 400,
+        currency: 'PLN',
+        paymentOrigin: 'ADVANCE',
+        linkedAdvanceId: 'adv_del_open',
+        linkedAdvanceAmount: 400
+      },
+      {
+        id: 'doc_closed_linked',
+        year: 2025,
+        documentType: 'COST',
+        status: 'PAID',
+        invoiceNumber: 'FV/2025/CLOSED',
+        issuedOn: '2025-12-01',
+        grossAmount: 400,
+        netAmount: 400,
+        currency: 'PLN',
+        paymentOrigin: 'ADVANCE',
+        linkedAdvanceId: 'adv_del_closed_doc',
+        linkedAdvanceAmount: 400
+      }
+    ]);
+
+    const prevTx = new BankTransactionRecord({
+      id: 'tx_ret_1',
+      year: 2026,
+      bookingDate: '2026-05-10',
+      amount: 200,
+      currency: 'PLN',
+      direction: 'INFLOW',
+      settlements: [
+        {
+          settlementId: 'set_adv_set_adv_settled_by_tx',
+          targetType: 'ADVANCE',
+          targetId: 'adv_settled_by_tx',
+          allocatedAmount: 200
+        }
+      ]
+    });
+    const nextTx = new BankTransactionRecord({
+      ...prevTx,
+      settlements: []
+    });
+    await syncTransactionToTargets(
+      new (await import('idea-aws')).DynamoDB(),
+      {
+        documents: TEST_TABLES.documents,
+        transactions: TEST_TABLES.transactions,
+        subledgers: TEST_TABLES.subledgers
+      },
+      prevTx,
+      nextTx
+    );
+    const unsettledAdv = env.getItem(TEST_TABLES.subledgers, 'adv_settled_by_tx');
+    assert.equal(unsettledAdv.settlementTxId, '');
+    assert.equal(unsettledAdv.isSettled, false);
+    assert.equal(unsettledAdv.settledDate, '');
+
+    // 3. Deleting an advance unlinks linked open-year accounting documents
+    const delOpenRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/financial-subledgers/advances/adv_del_open',
+        pathParameters: { type: 'advances', id: 'adv_del_open' },
+        user: managerUser()
+      })
+    );
+    assert.equal(delOpenRes.statusCode, 200);
+    const unlinkedDoc = env.getItem(TEST_TABLES.documents, 'doc_open_linked');
+    assert.equal(unlinkedDoc.paymentOrigin, 'TRANSACTIONS');
+    assert.equal(unlinkedDoc.linkedAdvanceId, '');
+
+    // 4. Deleting an advance linked to a closed-year document rejects with 409
+    const delClosedRes = await invokeHttpHandler(
+      subledgersHandler,
+      makeV2Event({
+        method: 'DELETE',
+        path: '/financial-subledgers/advances/adv_del_closed_doc',
+        pathParameters: { type: 'advances', id: 'adv_del_closed_doc' },
+        user: managerUser()
+      })
+    );
+    assert.equal(delClosedRes.statusCode, 409);
+    assert.ok(env.getItem(TEST_TABLES.subledgers, 'adv_del_closed_doc'));
+  } finally {
+    env.restore();
+  }
+});
+
+test('Concurrent my_advances_settlement SUBMITTED requests enforce optimistic concurrency (updatedAt ConditionExpression): one 200, one 409, single email', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedAdvanceFixture(env);
+    env.seedTable(TEST_TABLES.subledgers, [
+      {
+        id: 'adv_conc_1',
+        year: 2026,
+        subledgerType: 'advances',
+        advanceNumber: '30/2026',
+        recipientName: 'Owner User',
+        recipientUserId: 'owner-1',
+        recipientEmail: 'owner1@esn.pl',
+        payoutGrossAmount: 500,
+        usedGrossAmount: 0,
+        currency: 'PLN',
+        payoutDate: '2026-06-01',
+        isSettled: false,
+        updatedAt: '2026-06-01T09:00:00.000Z'
+      }
+    ]);
+
+    const payload = {
+      advanceId: 'adv_conc_1',
+      mode: 'SUBMITTED',
+      explanation: 'Concurrent submission test',
+      items: []
+    };
+
+    const [resA, resB] = await Promise.all([
+      invokeHttpHandler(
+        subledgersHandler,
+        makeV2Event({
+          method: 'POST',
+          path: '/financial-subledgers/my_advances_settlement',
+          pathParameters: { type: 'my_advances_settlement' },
+          user: ownerUser(),
+          body: payload
+        })
+      ),
+      invokeHttpHandler(
+        subledgersHandler,
+        makeV2Event({
+          method: 'POST',
+          path: '/financial-subledgers/my_advances_settlement',
+          pathParameters: { type: 'my_advances_settlement' },
+          user: ownerUser(),
+          body: payload
+        })
+      )
+    ]);
+
+    const statuses = [resA.statusCode, resB.statusCode].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 409]);
+    assert.equal(env.sentEmails.length, 1);
   } finally {
     env.restore();
   }

@@ -571,6 +571,7 @@ export async function syncTransactionToTargets(
           Math.abs(adv.remainingBalance) <= 0.005;
         if (!isExactZero) {
           adv.isSettled = false;
+          adv.settledDate = '';
         }
       }
     }
@@ -1387,6 +1388,87 @@ export async function unlinkDeletedAdvanceFromDelegations(
   }
 }
 
+/**
+ * When an AdvanceRecord is deleted, resets any DocumentRecord referencing it
+ * back to TRANSACTIONS payment origin and recomputes its payment state.
+ */
+export async function unlinkDeletedAdvanceFromDocuments(
+  ddb: DynamoDB,
+  tables: FinancesSyncTables,
+  deletedAdv: AdvanceRecord | null,
+  configurations?: FinancesSyncConfigurationsInput,
+  extraYears: Array<number | undefined> = []
+): Promise<void> {
+  const configs = resolveSyncConfigurations(configurations);
+  if (!deletedAdv?.id) return;
+  const advId = deletedAdv.id;
+  const summaryYears = (deletedAdv.settledDocumentSummaries || [])
+    .map((s) => {
+      const m = String(s?.issuedOn || '').match(/^(\d{4})-/);
+      return m ? parseInt(m[1], 10) : undefined;
+    });
+  const docMap = await queryDocumentsMapForYears(ddb, tables, [
+    deletedAdv.year - 1,
+    deletedAdv.year,
+    deletedAdv.year + 1,
+    ...summaryYears,
+    ...extraYears
+  ]);
+
+  const affectedDocs = new Map<string, DocumentRecord>();
+  for (const id of deletedAdv.settledDocumentIds || []) {
+    const fromMap = docMap.get(id);
+    if (fromMap) {
+      affectedDocs.set(id, fromMap);
+    } else {
+      const rawDoc = await ddb.get({ TableName: tables.documents, Key: { id } }).catch(() => null);
+      if (rawDoc) affectedDocs.set(id, new DocumentRecord(rawDoc));
+    }
+  }
+  for (const d of Array.from(docMap.values())) {
+    if (
+      d.paymentOrigin === 'ADVANCE' &&
+      (d.linkedAdvanceId === advId || d.advanceId === advId)
+    ) {
+      affectedDocs.set(d.id, d);
+    }
+  }
+
+  const affectedGroupSeeds = new Set<string>();
+  const nowIso = new Date().toISOString();
+  for (const doc of Array.from(affectedDocs.values())) {
+    if (doc.year && configs?.isYearClosed?.(Number(doc.year))) continue;
+    if (
+      doc.paymentOrigin === 'ADVANCE' &&
+      (doc.linkedAdvanceId === advId || doc.advanceId === advId)
+    ) {
+      doc.paymentOrigin = 'TRANSACTIONS';
+      doc.advanceId = '';
+      doc.linkedAdvanceId = '';
+      doc.linkedAdvanceAmount = 0;
+      recomputeDocumentPaymentState(doc);
+      doc.updatedAt = nowIso;
+      await ddb.put({
+        TableName: tables.documents,
+        Item: sanitizeDocumentRecordForDynamo(JSON.parse(JSON.stringify(doc)))
+      });
+      if (doc.correctionGroupId || (doc.documentRelations || []).some((r) => r.role !== 'REFERENCE')) {
+        affectedGroupSeeds.add(doc.id);
+      }
+    }
+  }
+
+  if (affectedGroupSeeds.size > 0) {
+    await recomputeCorrectionGroupsForSeeds(
+      ddb,
+      tables,
+      Array.from(affectedGroupSeeds),
+      undefined,
+      configs as Configurations | undefined
+    );
+  }
+}
+
 export function applyDocsSummaryToAdvance(
   adv: AdvanceRecord,
   matchedDocs: DocumentRecord[],
@@ -1415,12 +1497,12 @@ export function applyDocsSummaryToAdvance(
             ? 1 / docRate
             : 1;
     const compAmt = Number(d.compensatedAmount) || 0;
+    const remainingAfterComp = Math.max(0, round2((Number(d.grossAmount) || 0) - compAmt));
+    const explicitAlloc = Number(d.linkedAdvanceAmount) || 0;
     const rawAlloc =
-      compAmt > 0
-        ? d.linkedAdvanceAmount !== undefined && Number(d.linkedAdvanceAmount) > 0
-          ? Math.min(Number(d.linkedAdvanceAmount), Math.max(0, round2(d.grossAmount - compAmt)))
-          : Math.max(0, round2(d.grossAmount - compAmt))
-        : Number(d.linkedAdvanceAmount) || Number(d.grossAmount) || 0;
+      explicitAlloc > 0
+        ? Math.min(round2(explicitAlloc), remainingAfterComp)
+        : remainingAfterComp;
     const allocOrig = rawAlloc;
     const netOrig =
       d.grossAmount > 0 ? round2((allocOrig / d.grossAmount) * (Number(d.netAmount) || 0)) : Number(d.netAmount) || 0;

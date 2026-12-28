@@ -298,6 +298,15 @@ export function extractRecordAttachmentItems(record: any): Array<{ s3Key?: strin
     record.rulesFileURL !== undefined ||
     record.delegationSettlementSheetURL !== undefined;
   if (isConfigRecord) {
+    const closedYears = record.financesConfig?.closedYears;
+    if (closedYears && typeof closedYears === 'object') {
+      for (const entry of Object.values(closedYears) as any[]) {
+        if (!entry || typeof entry !== 'object') continue;
+        for (const att of entry.financialStatementAttachments || []) pushAtt(att);
+        for (const att of entry.resolutionAttachments || []) pushAtt(att);
+        for (const att of entry.auditArchiveAttachments || []) pushAtt(att);
+      }
+    }
     for (const s3Path of collectStringS3Paths(record)) {
       items.push({ s3Key: s3Path });
     }

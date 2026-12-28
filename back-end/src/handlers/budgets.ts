@@ -344,6 +344,15 @@ class BudgetsRC extends ResourceController {
             : ''
         };
         budget = existing;
+      } else if (isOpeningBalancesOnly && !existing) {
+        const nextOb = JSON.parse(JSON.stringify(budget.openingBalances || {}));
+        const normalizedOb = {
+          ...nextOb,
+          isLocked: incomingObLocked,
+          lockedAt: incomingObLocked ? (nextOb.lockedAt || new Date().toISOString()) : '',
+          lockedBy: incomingObLocked ? (nextOb.lockedBy || this.user?.userId || '') : ''
+        };
+        budget = new AnnualBudget({ year, openingBalances: normalizedOb });
       } else if (incomingObLocked && (!existing || !existingObLocked)) {
         budget.openingBalances = {
           ...(budget.openingBalances || {}),
