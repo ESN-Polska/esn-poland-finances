@@ -2056,7 +2056,8 @@
             type="text"
             [disabled]="!canModifyExports()"
             [(ngModel)]="configurations.bankExportSettings.reimbursementTitleTemplate"
-            (ionBlur)="updateConfigurations()"
+            (ionFocus)="onBankTitleTemplateFocus('reimbursementTitleTemplate')"
+            (ionBlur)="onBankTitleTemplateBlur('reimbursementTitleTemplate')"
             maxlength="140"
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
@@ -2078,7 +2079,8 @@
             type="text"
             [disabled]="!canModifyExports()"
             [(ngModel)]="configurations.bankExportSettings.reimbursementMultipleTitleTemplate"
-            (ionBlur)="updateConfigurations()"
+            (ionFocus)="onBankTitleTemplateFocus('reimbursementMultipleTitleTemplate')"
+            (ionBlur)="onBankTitleTemplateBlur('reimbursementMultipleTitleTemplate')"
             maxlength="140"
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
@@ -2099,7 +2101,8 @@
             type="text"
             [disabled]="!canModifyExports()"
             [(ngModel)]="configurations.bankExportSettings.invoiceToPayTitleTemplate"
-            (ionBlur)="updateConfigurations()"
+            (ionFocus)="onBankTitleTemplateFocus('invoiceToPayTitleTemplate')"
+            (ionBlur)="onBankTitleTemplateBlur('invoiceToPayTitleTemplate')"
             maxlength="140"
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
@@ -2118,7 +2121,8 @@
             type="text"
             [disabled]="!canModifyExports()"
             [(ngModel)]="configurations.bankExportSettings.advanceTitleTemplate"
-            (ionBlur)="updateConfigurations()"
+            (ionFocus)="onBankTitleTemplateFocus('advanceTitleTemplate')"
+            (ionBlur)="onBankTitleTemplateBlur('advanceTitleTemplate')"
             maxlength="140"
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">
@@ -2139,7 +2143,8 @@
             type="text"
             [disabled]="!canModifyExports()"
             [(ngModel)]="configurations.bankExportSettings.delegationTitleTemplate"
-            (ionBlur)="updateConfigurations()"
+            (ionFocus)="onBankTitleTemplateFocus('delegationTitleTemplate')"
+            (ionBlur)="onBankTitleTemplateBlur('delegationTitleTemplate')"
             maxlength="140"
           ></ion-input>
           <div class="templateChipBar" *ngIf="canModifyExports()">

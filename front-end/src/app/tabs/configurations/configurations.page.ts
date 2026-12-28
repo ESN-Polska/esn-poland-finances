@@ -233,6 +233,8 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
   private lastSavedKsefConfigJson: string | null = null;
   private updateConfigurationsQueue: Promise<boolean> = Promise.resolve(true);
   private pendingUpdateCount: number = 0;
+  private savingLoading: HTMLIonLoadingElement | null = null;
+  private bankTitleSnapshot = new Map<string, string>();
   private updatedAtTransitions = new Map<string, string>();
   private updateConflictEpoch: number = 0;
   ksefStatusData: any = null;
@@ -1503,10 +1505,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
         ? { ...this.configurations.financesConfig.ksefConfig }
         : undefined;
 
-    let loading: HTMLIonLoadingElement | null = null;
-    if (!noLoading) {
-      loading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
-      await loading.present();
+    if (!noLoading && !this.savingLoading) {
+      this.savingLoading = await this.loadingCtrl.create({ message: this.translate.instant('COMMON.SAVING') });
+      await this.savingLoading.present();
     }
     const prevFinances = this.app.configurations?.financesConfig;
     const prevCalcMode = prevFinances?.budgetExecutionCalculationMode;
@@ -1622,8 +1623,10 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
       }
       return false;
     } finally {
-      if (loading) {
-        await loading.dismiss();
+      if (this.savingLoading && this.pendingUpdateCount <= 1) {
+        const loadingToDismiss = this.savingLoading;
+        this.savingLoading = null;
+        await loadingToDismiss.dismiss().catch(() => {});
       }
     }
   }
@@ -4949,6 +4952,25 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     this.configurations.bankExportSettings.senderAccountNumber = digitsOnly;
   }
 
+  onBankTitleTemplateFocus(
+    field: 'reimbursementTitleTemplate' | 'reimbursementMultipleTitleTemplate' | 'invoiceToPayTitleTemplate' | 'advanceTitleTemplate' | 'delegationTitleTemplate'
+  ): void {
+    if (!this.configurations?.bankExportSettings) return;
+    this.bankTitleSnapshot.set(field, this.configurations.bankExportSettings[field] || '');
+  }
+
+  onBankTitleTemplateBlur(
+    field: 'reimbursementTitleTemplate' | 'reimbursementMultipleTitleTemplate' | 'invoiceToPayTitleTemplate' | 'advanceTitleTemplate' | 'delegationTitleTemplate'
+  ): void {
+    if (!this.canModifyExports() || !this.configurations?.bankExportSettings) return;
+    const current = this.configurations.bankExportSettings[field] || '';
+    if (this.bankTitleSnapshot.has(field) && this.bankTitleSnapshot.get(field) === current) {
+      return;
+    }
+    this.bankTitleSnapshot.set(field, current);
+    this.updateConfigurations();
+  }
+
   insertBankTitlePlaceholder(
     field: 'reimbursementTitleTemplate' | 'reimbursementMultipleTitleTemplate' | 'invoiceToPayTitleTemplate' | 'advanceTitleTemplate' | 'delegationTitleTemplate',
     token: string
@@ -4956,7 +4978,9 @@ export class ConfigurationsPage implements OnInit, OnDestroy {
     if (!this.canModifyExports() || !this.configurations?.bankExportSettings) return;
     const current = this.configurations.bankExportSettings[field] || '';
     if (!current.includes(token)) {
-      this.configurations.bankExportSettings[field] = current ? `${current} ${token}` : token;
+      const next = current ? `${current} ${token}` : token;
+      this.configurations.bankExportSettings[field] = next;
+      this.bankTitleSnapshot.set(field, next);
       this.updateConfigurations();
     }
   }
