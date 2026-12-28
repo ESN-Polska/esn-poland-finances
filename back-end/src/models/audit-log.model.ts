@@ -558,7 +558,7 @@ export function sanitizeEmailPreview(
 export function escapeCsvFormulaCell(value: unknown): string {
   if (value === null || value === undefined) return '';
   let str = typeof value === 'string' ? value : JSON.stringify(value);
-  if (/^[=+\-@\t\r]/.test(str)) {
+  if (/^[\t\r ]*[=+\-@]|^[\t\r]/.test(str)) {
     str = `'${str}`;
   }
   const escaped = str.replace(/"/g, '""');

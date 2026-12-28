@@ -807,6 +807,11 @@ export class DocumentAttachmentPreviewComponent implements AfterViewInit, OnChan
     }
 
     const urlWithView = att.url.includes('#') ? att.url : `${att.url}#view=FitH`;
+    if (!/^(https?:|blob:)/i.test(urlWithView)) {
+      this.safePdfUrl = null;
+      this.lastUrlKey = '';
+      return;
+    }
     if (urlWithView === this.lastUrlKey && this.safePdfUrl) {
       return;
     }
