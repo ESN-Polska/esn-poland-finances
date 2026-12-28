@@ -565,10 +565,7 @@ export function buildCashVoucherPdfHtml(params: CashVoucherExportParams): string
     ? (isEn ? 'Receipt amount (PLN)' : 'Kwota wpłaty (PLN)')
     : (isEn ? 'Payout amount (PLN)' : 'Kwota wypłaty (PLN)');
   const formattedAmt = formatExportAmount(absAmt, 'PLN', lang, numberFormatMode, false);
-  const linkedDesc = resolveCashEntryCostKind(tx, isEn);
-  const reasonFull = [tx.transferTitle || '', linkedDesc && linkedDesc !== tx.transferTitle ? linkedDesc : '']
-    .filter(Boolean)
-    .join(', ');
+  const reasonFull = String(tx.transferTitle || '').trim() || '—';
   const issuer = String(issuedByName || tx.issuedByName || '').trim() || '—';
   const approver = String(approvedByName || tx.approvedByName || '').trim();
 
@@ -657,7 +654,7 @@ export async function generateCashVoucherXlsxBuffer(
   const rowsData: Array<[string, string | number]> = [
     [isEn ? 'Issue date' : 'Data wystawienia', formatIsoDatePl(getCashTransactionEffectiveDate(tx))],
     [isInflow ? (isEn ? 'From' : 'Od kogo') : (isEn ? 'To' : 'Dla kogo'), tx.partyName || '—'],
-    [isEn ? 'For' : 'Za co', [tx.transferTitle || '', resolveCashEntryCostKind(tx, isEn)].filter(Boolean).join(', ')],
+    [isEn ? 'For' : 'Za co', String(tx.transferTitle || '').trim() || '—'],
     [isEn ? 'Amount (PLN)' : 'Kwota (PLN)', absAmt],
     [isEn ? 'In words' : 'Słownie', numberToWordsPln(absAmt, isEn)],
     [isEn ? 'Issued by' : 'Wystawił', String(issuedByName || tx.issuedByName || '').trim() || '—'],
