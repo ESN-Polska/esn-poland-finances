@@ -958,7 +958,7 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
         header: this.translate.instant('FINANCES.DELEGATIONS.PICK_SOURCE_REQUEST'),
         inputs: candidates.map((r) => ({
           type: 'radio' as const,
-          label: `${r.displayId} · ${r.userDisplayName || r.userEmail} · ${Number(r.delegationTotalAmount ?? r.totalGrossAmount ?? 0).toFixed(2)} PLN`,
+          label: `${r.displayId} · ${r.userDisplayName || r.userEmail} · ${Number(typeof r.getGrossAmountPLN === 'function' ? r.getGrossAmountPLN() : r.delegationCorrected && r.delegationCorrectedAmount !== undefined ? r.delegationCorrectedAmount : r.delegationTotalAmount ?? r.totalGrossAmount ?? 0).toFixed(2)} PLN`,
           value: r.requestId,
           checked: r.requestId === this.sourceRequestId
         })),
@@ -983,7 +983,14 @@ export class DelegationEditModalComponent implements OnInit, OnChanges, OnDestro
               if (!this.purpose.trim() && (req.generalExplanation || req.explanationAndBudget)) {
                 this.purpose = req.generalExplanation || req.explanationAndBudget || '';
               }
-              const amt = Number(req.delegationTotalAmount ?? req.totalGrossAmount) || 0;
+              const amt =
+                Number(
+                  typeof req.getGrossAmountPLN === 'function'
+                    ? req.getGrossAmountPLN()
+                    : req.delegationCorrected && req.delegationCorrectedAmount !== undefined
+                      ? req.delegationCorrectedAmount
+                      : req.delegationTotalAmount ?? req.totalGrossAmount
+                ) || 0;
               if (!this.costsAmountInput.trim() && !this.diemAmountInput.trim() && amt > 0) {
                 this.costsAmountInput = this.formatNumberInput(amt);
               }
