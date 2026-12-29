@@ -827,6 +827,80 @@ test('Cash Desk generators (KP/KW, RK, Protocol 31.12) & ZIP plan adhere to styl
   assert.match(rkHtml, />Powiązanie<\/th>/);
   assert.doesNotMatch(rkHtml, /Kasjer:|Pogotowie|·|\.{5,}|Rodzaj kosztu/);
 
+  const transferKp = new BankTransactionRecord({
+    id: 'c-kp-tr',
+    year: 2026,
+    accountType: 'CASH',
+    source: 'CASH_DESK',
+    cashOperationNumber: 'KP 2/2026',
+    bookingDate: '2026-06-11',
+    operationDate: '2026-06-11',
+    amount: 300,
+    currency: 'PLN',
+    direction: 'INFLOW',
+    partyName: 'Bankomat',
+    transferTitle: 'Podjęcie gotówki',
+    settlements: [{ targetType: 'BANK_TRANSACTION', targetId: 'b-atm', targetLabel: '11.06.2026', allocatedAmount: 300 }]
+  });
+  const transferKw = new BankTransactionRecord({
+    id: 'c-kw-tr',
+    year: 2026,
+    accountType: 'CASH',
+    source: 'CASH_DESK',
+    cashOperationNumber: 'KW 1/2026',
+    bookingDate: '2026-06-12',
+    operationDate: '2026-06-12',
+    amount: -200,
+    currency: 'PLN',
+    direction: 'OUTFLOW',
+    partyName: 'Wpłatomat',
+    transferTitle: 'Wpłata gotówki na konto',
+    settlements: [{ targetType: 'BANK_TRANSACTION', targetId: 'b-dep', targetLabel: '12.06.2026', allocatedAmount: 200 }]
+  });
+  const unlinkedKp = new BankTransactionRecord({
+    id: 'c-kp-unlinked',
+    year: 2026,
+    accountType: 'CASH',
+    source: 'CASH_DESK',
+    cashOperationNumber: 'KP 3/2026',
+    bookingDate: '2026-06-13',
+    operationDate: '2026-06-13',
+    amount: 50,
+    currency: 'PLN',
+    direction: 'INFLOW',
+    partyName: 'Członek',
+    transferTitle: 'Wpłata własna'
+  });
+  const transferRkHtml = buildCashReportPdfHtml({
+    year: 2026,
+    rkNumber: '6/2026',
+    dateFrom: '2026-06-01',
+    dateTo: '2026-06-30',
+    openingCashBalancePln: 0,
+    cashTransactions: [transferKp, transferKw, unlinkedKp],
+    isEn: false
+  });
+  assert.match(transferRkHtml, /Bank → Kasa/);
+  assert.match(transferRkHtml, /Kasa → Bank/);
+  assert.doesNotMatch(transferRkHtml, /Wpływ do kasy|Rozchód z kasy/);
+  assert.match(transferRkHtml, /<td>Wpłata własna<\/td>\s*<td>—<\/td>/);
+
+  const { buffer: transferRkXlsx } = await generateCashReportXlsxBuffer({
+    year: 2026,
+    rkNumber: '6/2026',
+    dateFrom: '2026-06-01',
+    dateTo: '2026-06-30',
+    openingCashBalancePln: 0,
+    cashTransactions: [transferKp, transferKw, unlinkedKp],
+    isEn: false
+  });
+  const trRkWb = new ExcelJS.Workbook();
+  await trRkWb.xlsx.load(Buffer.from(transferRkXlsx) as any);
+  const trWs = trRkWb.worksheets[0];
+  assert.equal(trWs.getRow(5).getCell(5).value, 'Bank → Kasa');
+  assert.equal(trWs.getRow(6).getCell(5).value, 'Kasa → Bank');
+  assert.equal(trWs.getRow(7).getCell(5).value, '—');
+
   const { buffer: rkXlsx } = await generateCashReportXlsxBuffer({
     year: 2026,
     rkNumber: 'RK nr 6/2026',

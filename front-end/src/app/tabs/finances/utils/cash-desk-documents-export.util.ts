@@ -221,6 +221,7 @@ export function numberToWordsPln(amount: number, isEn: boolean = false): string 
 }
 
 export function resolveCashEntryCostKind(tx: BankTransactionRecord, isEn: boolean = false): string {
+  const isInflow = tx.direction === 'INFLOW' || Number(tx.amount) >= 0;
   const parts: string[] = [];
   if (tx.directBudgetCode) {
     parts.push(tx.directBudgetCode);
@@ -233,16 +234,18 @@ export function resolveCashEntryCostKind(tx: BankTransactionRecord, isEn: boolea
   for (const st of tx.settlements || []) {
     if (!st) continue;
     if (st.targetType === 'BANK_TRANSACTION') {
-      parts.push(isEn ? 'Bank <-> Cash transfer' : 'Transfer bank <-> kasa');
+      parts.push(
+        isInflow
+          ? (isEn ? 'Bank → Cash' : 'Bank → Kasa')
+          : (isEn ? 'Cash → Bank' : 'Kasa → Bank')
+      );
     } else if (st.targetLabel) {
       parts.push(st.targetLabel);
     }
   }
   const unique = Array.from(new Set(parts.map((p) => p.trim()).filter(Boolean)));
   if (unique.length > 0) return unique.join(', ');
-  return isCashTransaction(tx) && Number(tx.amount) >= 0
-    ? (isEn ? 'Cash receipt' : 'Wpływ do kasy')
-    : (isEn ? 'Cash payout' : 'Rozchód z kasy');
+  return '';
 }
 
 export function resolveCashVoucherLabel(tx: BankTransactionRecord, yearFallback?: number): string {
@@ -771,7 +774,7 @@ export function buildCashReportPdfHtml(params: CashReportExportParams): string {
         <td style="white-space: nowrap;">${esc(formatIsoDatePl(r.date))}</td>
         <td style="font-weight: 600; white-space: nowrap;">${esc(r.docNumber)}</td>
         <td>${esc(r.description)}</td>
-        <td>${esc(r.costKind)}</td>
+        <td>${esc(r.costKind || '—')}</td>
         <td class="num">${r.inflow > 0 ? esc(fmtAmt(r.inflow)) : '—'}</td>
         <td class="num">${r.outflow > 0 ? esc(fmtAmt(r.outflow)) : '—'}</td>
         <td class="num" style="font-weight: 600;">${esc(fmtAmt(r.balanceAfter))}</td>
@@ -958,7 +961,7 @@ export async function generateCashReportXlsxBuffer(
     row.getCell(2).value = formatIsoDatePl(entry.date);
     row.getCell(3).value = entry.docNumber;
     row.getCell(4).value = entry.description;
-    row.getCell(5).value = entry.costKind;
+    row.getCell(5).value = entry.costKind || '—';
     if (entry.inflow > 0) {
       row.getCell(6).value = entry.inflow;
       row.getCell(6).numFmt = plnFmt;
