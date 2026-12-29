@@ -4,7 +4,7 @@ import { Platform } from '@ionic/angular';
 import { IDEAApiService } from '@idea-ionic/common';
 import { BehaviorSubject, firstValueFrom, Subject } from 'rxjs';
 import { AnnualBudget, BudgetAmendment, BudgetAmendmentDraft, DynamicBudgetCategory } from '@models/annual-budget.model';
-import { DocumentOcrResult, DocumentRecord } from '@models/accounting-document.model';
+import { DocumentOcrResult, DocumentRecord, isDocumentNeedingCoding } from '@models/accounting-document.model';
 import { DocumentInboxItem } from '@models/document-inbox.model';
 import { BankTransactionRecord } from '@models/cashflow-transaction.model';
 import { KsefModuleConfiguration } from '@models/configurations.model';
@@ -93,6 +93,7 @@ interface CacheEntry<T> {
 }
 
 const CACHE_TTL_MS = 60_000;
+const RECENT_DOC_MUTATION_TTL_MS = 15_000;
 const MAX_CACHE_ENTRIES = 50;
 
 type FinancesCacheName =
@@ -145,6 +146,8 @@ export class FinancesService {
       cache.clear();
     }
     this.inFlightRequests.clear();
+    this.recentlySavedDocuments.clear();
+    this.recentlyDeletedDocumentIds.clear();
     this.documentInboxCache = null;
     this.documentInboxUpdated$.next(null);
   }
@@ -169,6 +172,9 @@ export class FinancesService {
   private readonly inFlightRequests = new Map<string, Promise<any>>();
   private readonly cacheGenerations = new WeakMap<Map<string, CacheEntry<any>>, number>();
   private readonly domainEpochs = new Map<string, number>();
+  // Guards against DynamoDB GSI (`byYear`) eventual consistency returning pre-write document snapshots right after save/delete.
+  private readonly recentlySavedDocuments = new Map<string, { doc: DocumentRecord; expiresAt: number }>();
+  private readonly recentlyDeletedDocumentIds = new Map<string, number>();
 
   public getDomainEpoch(domain: string): number {
     return this.domainEpochs.get(domain) || 0;
@@ -303,6 +309,109 @@ export class FinancesService {
     return promise;
   }
 
+  private cloneDocument(doc: DocumentRecord): DocumentRecord {
+    return new DocumentRecord(JSON.parse(JSON.stringify(doc)));
+  }
+
+  public mergeDocumentAttachmentUrls(target: DocumentRecord, fallbackSource?: DocumentRecord | null): DocumentRecord {
+    if (!target.attachments?.length || !fallbackSource?.attachments?.length) {
+      return target;
+    }
+    const fallbackByKey = new Map<string, { url?: string; ocrUrl?: string }>();
+    for (const att of fallbackSource.attachments) {
+      if (att?.s3Key) {
+        fallbackByKey.set(att.s3Key, { url: att.url, ocrUrl: att.ocrUrl });
+      }
+    }
+    for (const att of target.attachments) {
+      if (!att?.s3Key) continue;
+      const fb = fallbackByKey.get(att.s3Key);
+      if (!fb) continue;
+      if (!att.url && fb.url) att.url = fb.url;
+      if (!att.ocrUrl && fb.ocrUrl) att.ocrUrl = fb.ocrUrl;
+    }
+    return target;
+  }
+
+  private pruneRecentDocumentMutations(): void {
+    const now = Date.now();
+    for (const [id, entry] of this.recentlySavedDocuments.entries()) {
+      if (now > entry.expiresAt) {
+        this.recentlySavedDocuments.delete(id);
+      }
+    }
+    for (const [id, expiresAt] of this.recentlyDeletedDocumentIds.entries()) {
+      if (now > expiresAt) {
+        this.recentlyDeletedDocumentIds.delete(id);
+      }
+    }
+  }
+
+  private isTimestampOlder(candidateIso: string | undefined, referenceIso: string | undefined): boolean {
+    const a = String(candidateIso || '').trim();
+    const b = String(referenceIso || '').trim();
+    if (!b) return false;
+    if (!a) return true;
+    const msA = Date.parse(a);
+    const msB = Date.parse(b);
+    if (Number.isFinite(msA) && Number.isFinite(msB)) {
+      return msA < msB;
+    }
+    return a < b;
+  }
+
+  private recordSavedDocumentMutation(saved: DocumentRecord): void {
+    if (!saved?.id) return;
+    this.recentlyDeletedDocumentIds.delete(saved.id);
+    this.recentlySavedDocuments.set(saved.id, {
+      doc: this.cloneDocument(saved),
+      expiresAt: Date.now() + RECENT_DOC_MUTATION_TTL_MS
+    });
+  }
+
+  private reconcileFetchedDocument(doc: DocumentRecord): { doc: DocumentRecord; overridden: boolean } {
+    if (!doc?.id) return { doc, overridden: false };
+    const entry = this.recentlySavedDocuments.get(doc.id);
+    if (!entry) return { doc, overridden: false };
+    if (Date.now() > entry.expiresAt) {
+      this.recentlySavedDocuments.delete(doc.id);
+      return { doc, overridden: false };
+    }
+    if (!this.isTimestampOlder(doc.updatedAt, entry.doc.updatedAt)) {
+      this.recentlySavedDocuments.delete(doc.id);
+      return { doc, overridden: false };
+    }
+    const merged = this.mergeDocumentAttachmentUrls(this.cloneDocument(entry.doc), doc);
+    return { doc: merged, overridden: true };
+  }
+
+  private reconcileFetchedDocumentList(
+    items: DocumentRecord[],
+    extraFilter?: DocumentsPageQuery['extra']
+  ): { items: DocumentRecord[]; hadStaleRead: boolean } {
+    this.pruneRecentDocumentMutations();
+    if (this.recentlySavedDocuments.size === 0 && this.recentlyDeletedDocumentIds.size === 0) {
+      return { items, hadStaleRead: false };
+    }
+    let hadStaleRead = false;
+    const reconciled: DocumentRecord[] = [];
+    for (const item of items) {
+      if (item?.id && this.recentlyDeletedDocumentIds.has(item.id)) {
+        hadStaleRead = true;
+        continue;
+      }
+      const res = this.reconcileFetchedDocument(item);
+      if (res.overridden) {
+        hadStaleRead = true;
+        if (extraFilter === 'NEEDS_CODING' && !isDocumentNeedingCoding(res.doc)) {
+          continue;
+        }
+      }
+      reconciled.push(res.doc);
+    }
+    return { items: reconciled, hadStaleRead };
+  }
+
   private async fetchCached<T>(options: {
     cache: FinancesCacheName;
     key: string;
@@ -312,6 +421,7 @@ export class FinancesService {
     forceRefresh?: boolean;
     clone?: (value: T) => T;
     resolveStoreKey?: (value: T) => string;
+    shouldCache?: (value: T) => boolean;
     loader: () => Promise<T>;
   }): Promise<T> {
     const cache = this.caches[options.cache];
@@ -330,8 +440,10 @@ export class FinancesService {
       options.flightKey || options.key,
       async () => {
         const value = await options.loader();
-        const storeKey = options.resolveStoreKey ? options.resolveStoreKey(value) : options.key;
-        this.setCached(cache, storeKey, value, startGen);
+        if (!options.shouldCache || options.shouldCache(value)) {
+          const storeKey = options.resolveStoreKey ? options.resolveStoreKey(value) : options.key;
+          this.setCached(cache, storeKey, value, startGen);
+        }
         return value;
       },
       { forceRefresh: options.forceRefresh }
@@ -659,25 +771,31 @@ export class FinancesService {
     options?: { skipSign?: boolean; forceRefresh?: boolean }
   ): Promise<DocumentRecord[]> {
     const skipSign = Boolean(options?.skipSign);
-    return this.fetchCachedList<DocumentRecord>({
+    let hadStaleRead = false;
+    return this.fetchCached<DocumentRecord[]>({
       cache: 'docs',
       key: `docs:full:${year}:${skipSign ? 'nosign' : 'signed'}`,
       fallbackFullKey: skipSign ? `docs:full:${year}:signed` : undefined,
       forceRefresh: options?.forceRefresh,
+      clone: (list) => [...list],
+      shouldCache: () => !hadStaleRead,
       loader: async () => {
+        hadStaleRead = false;
         try {
           const rawList: any[] = await this.api.getResource(
             ['accounting-documents', year.toString()],
             skipSign ? { params: { skipSign: 'true' } } : undefined
           );
           if (Array.isArray(rawList)) {
-            return rawList.map((item) => new DocumentRecord(item));
+            const reconciled = this.reconcileFetchedDocumentList(rawList.map((item) => new DocumentRecord(item)));
+            hadStaleRead = reconciled.hadStaleRead;
+            return reconciled.items;
           }
         } catch (err) {
           console.warn(`[FinancesService] Bulk getDocuments(${year}) failed, falling back to paginated load`, err);
         }
 
-        return this.loadAllPages<DocumentRecord>(async (page, pageSize) => {
+        const pagedAll = await this.loadAllPages<DocumentRecord>(async (page, pageSize) => {
           const params: Record<string, string | number> = { page, pageSize };
           if (skipSign) params['skipSign'] = 'true';
           const raw = await this.api.getResource(['accounting-documents', year.toString()], { params });
@@ -688,6 +806,9 @@ export class FinancesService {
             : [];
           return { items, totalPages: Number(raw?.totalPages) || 1 };
         });
+        const reconciled = this.reconcileFetchedDocumentList(pagedAll);
+        hadStaleRead = reconciled.hadStaleRead;
+        return reconciled.items;
       }
     });
   }
@@ -753,6 +874,7 @@ export class FinancesService {
     if (query.targetId) params['targetId'] = query.targetId;
 
     const cacheKey = `docs:page:${year}:${page}:${pageSize}:${type}:${status}:${extra}:${currency}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`;
+    let hadStaleRead = false;
     return this.fetchCached<PaginatedResponse<DocumentRecord>>({
       cache: 'docs',
       key: cacheKey,
@@ -762,16 +884,20 @@ export class FinancesService {
       clone: (res) => this.clonePaginatedResponse(res),
       resolveStoreKey: (res) =>
         `docs:page:${year}:${res.page}:${res.pageSize}:${type}:${status}:${extra}:${currency}:${flaggedOnly ? 1 : 0}:${dateFrom}:${dateTo}:${amountFrom}:${amountTo}:${sortOrder}:${search}`,
+      shouldCache: () => !hadStaleRead,
       loader: async () => {
+        hadStaleRead = false;
         const raw = await this.api.getResource(['accounting-documents', year.toString()], { params });
-        const items = Array.isArray(raw?.items)
+        const rawItems = Array.isArray(raw?.items)
           ? raw.items.map((item: any) => new DocumentRecord(item))
           : Array.isArray(raw)
           ? raw.map((item: any) => new DocumentRecord(item))
           : [];
+        const reconciled = this.reconcileFetchedDocumentList(rawItems, extra);
+        hadStaleRead = reconciled.hadStaleRead;
         return {
-          items,
-          total: typeof raw?.total === 'number' ? raw.total : items.length,
+          items: reconciled.items,
+          total: typeof raw?.total === 'number' ? raw.total : reconciled.items.length,
           ...(typeof raw?.unfilteredTotal === 'number' ? { unfilteredTotal: raw.unfilteredTotal } : {}),
           page: typeof raw?.page === 'number' ? raw.page : page,
           pageSize: typeof raw?.pageSize === 'number' ? raw.pageSize : pageSize,
@@ -787,12 +913,14 @@ export class FinancesService {
       ['accounting-documents', id],
       options?.refreshXml ? { params: { refreshXml: '1' } } : undefined
     );
-    return new DocumentRecord(raw);
+    this.pruneRecentDocumentMutations();
+    return this.reconcileFetchedDocument(new DocumentRecord(raw)).doc;
   }
 
   public async saveDocument(doc: DocumentRecord): Promise<DocumentRecord> {
     const raw = await this.api.putResource('accounting-documents', { body: doc });
     const saved = new DocumentRecord(raw);
+    this.recordSavedDocumentMutation(saved);
     const yr = saved.year || doc.year;
     const saleYearMatch = String(saved.saleDate || doc.saleDate || '').match(/^(\d{4})-/);
     const saleYear = saleYearMatch ? parseInt(saleYearMatch[1], 10) : undefined;
@@ -815,6 +943,8 @@ export class FinancesService {
 
   public async deleteDocument(id: string, year?: number): Promise<void> {
     await this.api.deleteResource(['accounting-documents', id]);
+    this.recentlySavedDocuments.delete(id);
+    this.recentlyDeletedDocumentIds.set(id, Date.now() + RECENT_DOC_MUTATION_TTL_MS);
     this.invalidateAdjacentExecutionCaches(year);
     this.entityDeleted$.next({ kind: 'DOCUMENT', id });
   }
@@ -1772,7 +1902,14 @@ export class FinancesService {
     isFlagged: boolean,
     year?: number
   ): Promise<{ id: string; year?: number; isFlagged: boolean; updatedAt: string }> {
-    return this.setEntityFlag('accounting-documents', id, isFlagged, year);
+    const result = await this.setEntityFlag('accounting-documents', id, isFlagged, year);
+    const recent = this.recentlySavedDocuments.get(id);
+    if (recent && !this.isTimestampOlder(result.updatedAt, recent.doc.updatedAt)) {
+      recent.doc.isFlagged = result.isFlagged;
+      recent.doc.updatedAt = result.updatedAt;
+      recent.expiresAt = Date.now() + RECENT_DOC_MUTATION_TTL_MS;
+    }
+    return result;
   }
 
   public async setTransactionFlag(
