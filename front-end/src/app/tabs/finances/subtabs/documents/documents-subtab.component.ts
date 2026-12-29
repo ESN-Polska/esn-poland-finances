@@ -1499,6 +1499,17 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     await this.openEditDocumentModal(this.documents[nextIdx], { scrollToRow: true });
   }
 
+  private applySavedDocumentLocally(saved: DocumentRecord | undefined | null): void {
+    if (!saved?.id) return;
+    const savedYear = saved.year || this.stateService.activeYear;
+    if (savedYear !== this.stateService.activeYear) return;
+    const idx = this.documents.findIndex((d) => d.id === saved.id);
+    if (idx >= 0) {
+      const nextDoc = this.financesService.mergeDocumentAttachmentUrls(new DocumentRecord(saved), this.documents[idx]);
+      this.documents = this.documents.map((d, i) => (i === idx ? nextDoc : d));
+    }
+  }
+
   async onDesktopDocSaved(saved: DocumentRecord): Promise<void> {
     this.inboxQueueService.mergeKnownDuplicateCheckDocs([saved]);
     if (this.desktopDrawerMode === 'INBOX_REVIEW' && this.desktopActiveInboxItem) {
@@ -1506,6 +1517,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       if (saved.year && saved.year !== this.stateService.activeYear) {
         this.financesService.invalidateDocumentsCache(saved.year);
       } else {
+        this.applySavedDocumentLocally(saved);
         this.highlightedDocId = saved.id;
         this.scheduleClearHighlight();
         void this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
@@ -1514,6 +1526,7 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
       return;
     }
 
+    this.applySavedDocumentLocally(saved);
     this.desktopActiveDoc = saved;
     this.desktopActiveAttachments = [...(saved.attachments || [])];
     this.highlightedDocId = saved.id;
@@ -1606,6 +1619,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedDocument || data?.externalChanges) {
+      if (data?.savedDocument) {
+        this.applySavedDocumentLocally(data.savedDocument);
+      }
       await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }
@@ -1756,6 +1772,9 @@ export class DocumentsSubtabComponent implements OnInit, OnDestroy {
     await modal.present();
     const { data, role } = await modal.onWillDismiss();
     if (role === 'saved' || data?.savedDocument || data?.externalChanges) {
+      if (data?.savedDocument) {
+        this.applySavedDocumentLocally(data.savedDocument);
+      }
       await this.loadDocumentsPage(this.stateService.activeYear, { forceRefresh: true });
     }
   }
