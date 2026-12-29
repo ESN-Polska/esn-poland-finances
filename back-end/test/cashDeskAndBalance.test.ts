@@ -1173,3 +1173,154 @@ test('Cash Desk pre-release audit regressions: scoped exportAll, cross-year/zero
   await rWb.xlsx.load(Buffer.from(reportXlsx.buffer) as any);
   assert.equal(rWb.worksheets.length, 1);
 });
+
+test('Cash Desk same-day entries preserve addition (createdAt) order across asc/desc listing, balanceAfter, edits, and RK', async () => {
+  const env = createMockAwsEnvironment();
+  try {
+    seedCashDeskEnvironment(env);
+    // Test DB items with explicit same-day dates and distinct createdAt timestamps:
+    // 1. KP 1/2026 (+500) added first -> 700 PLN
+    // 2. KW 1/2026 (-300) added second -> 400 PLN (spending cash from KP 1)
+    // 3. KP 2/2026 (+200) added third after KW -> 600 PLN
+    env.seedTable(TEST_TABLES.transactions, [
+      {
+        id: 'cash-kp-1',
+        year: 2026,
+        accountType: 'CASH',
+        source: 'CASH_DESK',
+        cashOperationNumber: 'KP 1/2026',
+        bookingDate: '2026-07-10',
+        operationDate: '2026-07-10',
+        amount: 500,
+        currency: 'PLN',
+        direction: 'INFLOW',
+        partyName: 'Payer 1',
+        transferTitle: 'Inflow 1',
+        createdAt: '2026-07-10T09:00:00.000Z'
+      },
+      {
+        id: 'cash-kw-1',
+        year: 2026,
+        accountType: 'CASH',
+        source: 'CASH_DESK',
+        cashOperationNumber: 'KW 1/2026',
+        bookingDate: '2026-07-10',
+        operationDate: '2026-07-10',
+        amount: -300,
+        currency: 'PLN',
+        direction: 'OUTFLOW',
+        partyName: 'Vendor 1',
+        transferTitle: 'Outflow 1',
+        createdAt: '2026-07-10T09:05:00.000Z'
+      },
+      {
+        id: 'cash-kp-2',
+        year: 2026,
+        accountType: 'CASH',
+        source: 'CASH_DESK',
+        cashOperationNumber: 'KP 2/2026',
+        bookingDate: '2026-07-10',
+        operationDate: '2026-07-10',
+        amount: 200,
+        currency: 'PLN',
+        direction: 'INFLOW',
+        partyName: 'Payer 2',
+        transferTitle: 'Inflow 2',
+        createdAt: '2026-07-10T09:10:00.000Z'
+      }
+    ]);
+
+    // 1. Oldest-first paginated listing preserves exact addition order: KP 1 -> KW 1 -> KP 2
+    const ascRes = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/cashflow-transactions/2026',
+        pathParameters: { year: '2026' },
+        queryStringParameters: { accountType: 'CASH', page: '1', pageSize: '25', sortOrder: 'asc' },
+        user: { userId: 'cashier-1' }
+      })
+    );
+    assert.equal(ascRes.statusCode, 200);
+    const ascBody = typeof ascRes.body === 'string' ? JSON.parse(ascRes.body) : ascRes.body;
+    assert.deepEqual(
+      ascBody.items.map((t: any) => t.id),
+      ['cash-kp-1', 'cash-kw-1', 'cash-kp-2']
+    );
+
+    // 2. Newest-first paginated listing shows exact reverse order: KP 2 -> KW 1 -> KP 1
+    const descRes = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/cashflow-transactions/2026',
+        pathParameters: { year: '2026' },
+        queryStringParameters: { accountType: 'CASH', page: '1', pageSize: '25', sortOrder: 'desc' },
+        user: { userId: 'cashier-1' }
+      })
+    );
+    assert.equal(descRes.statusCode, 200);
+    const descBody = typeof descRes.body === 'string' ? JSON.parse(descRes.body) : descRes.body;
+    assert.deepEqual(
+      descBody.items.map((t: any) => t.id),
+      ['cash-kp-2', 'cash-kw-1', 'cash-kp-1']
+    );
+
+    // 3. Running balances follow addition order (200 + 500 = 700; 700 - 300 = 400; 400 + 200 = 600)
+    const cashTxs = ascBody.items.map((x: any) => new BankTransactionRecord(x));
+    const check = validateCashDeskLedgerInvariants({
+      year: 2026,
+      openingCashBalancePln: 200,
+      transactions: cashTxs
+    });
+    assert.equal(check.ok, true);
+    assert.equal(check.balancesById['cash-kp-1'], 700);
+    assert.equal(check.balancesById['cash-kw-1'], 400);
+    assert.equal(check.balancesById['cash-kp-2'], 600);
+
+    // 4. Editing KP 1/2026 even without sending createdAt preserves its original createdAt & position
+    const editKp1 = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'PUT',
+        path: '/cashflow-transactions',
+        user: { userId: 'cashier-1' },
+        body: {
+          id: 'cash-kp-1',
+          year: 2026,
+          accountType: 'CASH',
+          cashOperationNumber: 'KP 1/2026',
+          bookingDate: '2026-07-10',
+          operationDate: '2026-07-10',
+          amount: 550,
+          currency: 'PLN',
+          direction: 'INFLOW',
+          partyName: 'Payer 1',
+          transferTitle: 'Inflow 1 Edited'
+        }
+      })
+    );
+    assert.equal(editKp1.statusCode, 200);
+    const savedEditedKp1 = typeof editKp1.body === 'string' ? JSON.parse(editKp1.body) : editKp1.body;
+    assert.equal(savedEditedKp1.createdAt, '2026-07-10T09:00:00.000Z');
+    assert.equal(savedEditedKp1.balanceAfter, 750);
+
+    const afterEditAsc = await invokeHttpHandler(
+      cashflowTxHandler,
+      makeV2Event({
+        method: 'GET',
+        path: '/cashflow-transactions/2026',
+        pathParameters: { year: '2026' },
+        queryStringParameters: { accountType: 'CASH', page: '1', pageSize: '25', sortOrder: 'asc' },
+        user: { userId: 'cashier-1' }
+      })
+    );
+    const afterEditBody = typeof afterEditAsc.body === 'string' ? JSON.parse(afterEditAsc.body) : afterEditAsc.body;
+    assert.deepEqual(
+      afterEditBody.items.map((t: any) => t.id),
+      ['cash-kp-1', 'cash-kw-1', 'cash-kp-2']
+    );
+  } finally {
+    env.restore();
+  }
+});

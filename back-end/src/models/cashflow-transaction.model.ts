@@ -479,6 +479,12 @@ export function compareCashTransactionsChronologically(
   const dateB = getCashTransactionEffectiveDate(b);
   if (dateA !== dateB) return dateA.localeCompare(dateB);
 
+  const createdA = String(a.createdAt || '').trim();
+  const createdB = String(b.createdAt || '').trim();
+  if (createdA && createdB && createdA !== createdB) {
+    return createdA.localeCompare(createdB);
+  }
+
   const dirA = a.direction || (Number(a.amount) >= 0 ? 'INFLOW' : 'OUTFLOW');
   const dirB = b.direction || (Number(b.amount) >= 0 ? 'INFLOW' : 'OUTFLOW');
   if (dirA !== dirB) return dirA === 'INFLOW' ? -1 : 1;
@@ -489,8 +495,6 @@ export function compareCashTransactionsChronologically(
   const seqB = parsedB?.seq ?? Number.MAX_SAFE_INTEGER;
   if (seqA !== seqB) return seqA - seqB;
 
-  const createdA = String(a.createdAt || '');
-  const createdB = String(b.createdAt || '');
   if (createdA !== createdB) return createdA.localeCompare(createdB);
 
   return String(a.id || '').localeCompare(String(b.id || ''));
@@ -525,8 +529,9 @@ export interface CashLedgerValidationResult {
 }
 
 /**
- * Validates cash desk ledger invariants: non-negative chronological balance (INFLOW before OUTFLOW
- * on the same day), mandatory KP/KW direction-matched number and uniqueness per year.
+ * Validates cash desk ledger invariants: non-negative chronological balance (same-day entries ordered
+ * by creation timestamp, falling back to INFLOW before OUTFLOW when timestamps tie), mandatory KP/KW
+ * direction-matched number and uniqueness per year.
  */
 export function validateCashDeskLedgerInvariants(params: {
   year: number;

@@ -2,6 +2,7 @@ import { DynamoDB, HandledError, ResourceController, S3 } from 'idea-aws';
 import {
   BankTransactionRecord,
   CashLedgerValidationResult,
+  compareCashTransactionsChronologically,
   filterBankTransactionRecords,
   isCashTransaction,
   validateCashDeskLedgerInvariants
@@ -280,13 +281,27 @@ class CashflowTransactionsRC extends ResourceController {
     const sortDir = String(this.queryParams?.sortOrder || 'desc').toLowerCase() === 'asc' ? 'asc' : 'desc';
     const sortTxs = (list: BankTransactionRecord[]) => {
       list.sort((a, b) => {
+        if (isCashTransaction(a) && isCashTransaction(b)) {
+          const cmp = compareCashTransactionsChronologically(a, b);
+          return sortDir === 'asc' ? cmp : -cmp;
+        }
         const dateA = (a.bookingDate || a.operationDate || '').substring(0, 10);
         const dateB = (b.bookingDate || b.operationDate || '').substring(0, 10);
         const dateComp = sortDir === 'asc' ? dateA.localeCompare(dateB) : dateB.localeCompare(dateA);
         if (dateComp !== 0) return dateComp;
         const seqA = Number(a.statementSequenceNumber) || 0;
         const seqB = Number(b.statementSequenceNumber) || 0;
-        return sortDir === 'asc' ? seqB - seqA : seqA - seqB;
+        if (seqA !== seqB) {
+          return sortDir === 'asc' ? seqB - seqA : seqA - seqB;
+        }
+        const createdA = String(a.createdAt || '');
+        const createdB = String(b.createdAt || '');
+        if (createdA !== createdB) {
+          return sortDir === 'asc' ? createdA.localeCompare(createdB) : createdB.localeCompare(createdA);
+        }
+        return sortDir === 'asc'
+          ? String(a.id || '').localeCompare(String(b.id || ''))
+          : String(b.id || '').localeCompare(String(a.id || ''));
       });
     };
 
@@ -337,6 +352,9 @@ class CashflowTransactionsRC extends ResourceController {
       return paged;
     }
 
+    if (enforcedAccountFilter === 'CASH' || this.queryParams?.sortOrder) {
+      sortTxs(records);
+    }
     await attachGrantSummariesToTransactions(ddb, DDB_TABLES.subledgers, records);
     if (!skipSign) await this.signTransactionAttachments(records);
     return records;
@@ -466,6 +484,9 @@ class CashflowTransactionsRC extends ResourceController {
       Key: { id: tx.id }
     }).catch(() => null);
     const existingTx = existing ? new BankTransactionRecord(existing) : null;
+    if (existing?.createdAt) {
+      tx.createdAt = String(existing.createdAt);
+    }
 
     if (existingTx && isCashTransaction(existingTx) !== isCashTransaction(tx)) {
       this.returnStatusCode = 400;
