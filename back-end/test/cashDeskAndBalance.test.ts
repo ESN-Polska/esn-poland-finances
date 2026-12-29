@@ -883,7 +883,8 @@ test('Cash Desk generators (KP/KW, RK, Protocol 31.12) & ZIP plan adhere to styl
   assert.match(transferRkHtml, /Bank → Kasa/);
   assert.match(transferRkHtml, /Kasa → Bank/);
   assert.doesNotMatch(transferRkHtml, /Wpływ do kasy|Rozchód z kasy/);
-  assert.match(transferRkHtml, /<td>Wpłata własna<\/td>\s*<td>—<\/td>/);
+  assert.match(transferRkHtml, /<td>Wpłata własna<\/td>\s*<td>—<\/td>\s*<td class="num">50,00<\/td>\s*<td class="num"><\/td>/);
+  assert.match(transferRkHtml, /<td class="num"><\/td>\s*<td class="num">200,00<\/td>/);
 
   const { buffer: transferRkXlsx } = await generateCashReportXlsxBuffer({
     year: 2026,
