@@ -155,8 +155,8 @@
                 </td>
                 <td class="descCell">{{ row.description }}</td>
                 <td class="catCell">{{ row.costKind || '—' }}</td>
-                <td class="num pos">{{ row.inflow > 0 ? (row.inflow | financeNumber:{ currency: 'PLN' }) : '—' }}</td>
-                <td class="num neg">{{ row.outflow > 0 ? (row.outflow | financeNumber:{ currency: 'PLN' }) : '—' }}</td>
+                <td class="num pos">{{ row.inflow > 0 ? (row.inflow | financeNumber:{ currency: 'PLN' }) : '' }}</td>
+                <td class="num neg">{{ row.outflow > 0 ? (row.outflow | financeNumber:{ currency: 'PLN' }) : '' }}</td>
                 <td class="num balCell">{{ row.balanceAfter | financeNumber:{ currency: 'PLN' } }}</td>
               </tr>
 

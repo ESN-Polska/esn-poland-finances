@@ -775,8 +775,8 @@ export function buildCashReportPdfHtml(params: CashReportExportParams): string {
         <td style="font-weight: 600; white-space: nowrap;">${esc(r.docNumber)}</td>
         <td>${esc(r.description)}</td>
         <td>${esc(r.costKind || '—')}</td>
-        <td class="num">${r.inflow > 0 ? esc(fmtAmt(r.inflow)) : '—'}</td>
-        <td class="num">${r.outflow > 0 ? esc(fmtAmt(r.outflow)) : '—'}</td>
+        <td class="num">${r.inflow > 0 ? esc(fmtAmt(r.inflow)) : ''}</td>
+        <td class="num">${r.outflow > 0 ? esc(fmtAmt(r.outflow)) : ''}</td>
         <td class="num" style="font-weight: 600;">${esc(fmtAmt(r.balanceAfter))}</td>
       </tr>`;
     })
