@@ -1874,7 +1874,7 @@
       "RK_PREVIEW_TITLE": "Cash report entries ({{count}})",
       "RK_COL_DOC_DATE": "Doc date",
       "RK_COL_DOC_NUMBER": "Doc No.",
-      "RK_COL_COST_CATEGORY": "Cost category",
+      "RK_COL_COST_CATEGORY": "Linked",
       "RK_COL_INFLOW": "Receipt",
       "RK_COL_OUTFLOW": "Payout",
       "RK_COL_BALANCE": "Cash balance",

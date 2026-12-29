@@ -7,7 +7,12 @@ import {
   resolveCodeAllocationAmount,
   round2
 } from '@models/accounting-document.model';
-import { BankTransactionRecord, isCashTransaction, TransactionSettlement } from '@models/cashflow-transaction.model';
+import {
+  BankTransactionRecord,
+  compareCashTransactionsChronologically,
+  isCashTransaction,
+  TransactionSettlement
+} from '@models/cashflow-transaction.model';
 import {
   FiscalDailyReport,
   FiscalMonthlyReport,
@@ -288,6 +293,9 @@ function isOnOrBeforeCutoff(rawDate: string | undefined | null, cutoffIso?: stri
 }
 
 function compareTxsOldestFirst(a: Partial<BankTransactionRecord>, b: Partial<BankTransactionRecord>): number {
+  if (isCashTransaction(a) && isCashTransaction(b)) {
+    return compareCashTransactionsChronologically(a, b);
+  }
   const bA = String(a?.bookingDate || a?.operationDate || '').substring(0, 10);
   const bB = String(b?.bookingDate || b?.operationDate || '').substring(0, 10);
   const cmp = bA.localeCompare(bB);
@@ -299,6 +307,9 @@ function compareTxsOldestFirst(a: Partial<BankTransactionRecord>, b: Partial<Ban
   // Bank statements assign statementSequenceNumber=1 to the newest operation of the day.
   const seqCmp = (Number(b?.statementSequenceNumber) || 0) - (Number(a?.statementSequenceNumber) || 0);
   if (seqCmp !== 0) return seqCmp;
+  const createdA = String(a?.createdAt || '');
+  const createdB = String(b?.createdAt || '');
+  if (createdA !== createdB) return createdA.localeCompare(createdB);
   return String(a?.id || '').localeCompare(String(b?.id || ''));
 }
 
