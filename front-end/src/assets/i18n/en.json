@@ -524,7 +524,7 @@
     "UPLOAD_DELEGATION_TEMPLATE": "Upload completed delegation form (XLSX)",
     "DOWNLOAD_DELEGATION_TEMPLATE": "Delegation sheet template (XLSX)",
     "DELEGATION_INSTRUCTIONS": "How to fill in?",
-    "TICKETS_ATTACHMENTS": "Ticket & Travel Attachments",
+    "TICKETS_ATTACHMENTS": "Tickets & travel attachments",
     "MERGE_TICKETS_PDF": {
       "BUTTON": "Download as PDF",
       "TITLE": "Merge Tickets to PDF",
@@ -559,8 +559,8 @@
         "IMAGE_DECODE_FAILED": "failed to decode image"
       }
     },
-    "ADD_TICKET_FILE": "Add Tickets / Boarding Passes",
-    "UPLOAD_TICKETS": "Upload tickets or boarding passes",
+    "ADD_TICKET_FILE": "Add tickets / documents",
+    "UPLOAD_TICKETS": "Upload tickets or other travel documents",
     "SUBMITTER_PROFILE": "Submitter Profile",
     "PAYOUT_BANK_ACCOUNT": "Bank Account for Payout",
     "PLN_PAYOUT_ACCOUNT": "PLN Payout Bank Account",
@@ -592,6 +592,7 @@
       "IN_REVIEW": "Review started",
       "INITIAL_SUBMISSION": "Initial submission",
       "SUBMITTED_BY_APPLICANT": "Submitted by applicant",
+      "RESUBMITTED_AFTER_CORRECTIONS": "Resubmitted after corrections",
       "DRAFT_CREATED": "Draft created",
       "DRAFT_SAVED": "Draft saved",
       "REQUEST_APPROVED": "Request approved",
@@ -735,7 +736,7 @@
       "REQUESTED_AMOUNT_PLN": "Requested Amount (PLN)",
       "ADVANCE_ATTACHMENTS": "Attachments (optional)",
       "DELEGATION_TEMPLATE_FILE": "Completed delegation settlement sheet (XLSX)",
-      "TICKETS_FILES": "Tickets & travel receipts",
+      "TICKETS_FILES": "Tickets & travel attachments",
       "TOTAL_DELEGATION_AMOUNT": "Total Delegation Settlement Amount",
       "ACCOUNT_HOLDER_NAME": "Account holder full name",
       "ACCOUNT_HOLDER_ADDRESS": "Account holder address",
@@ -795,7 +796,7 @@
       "INVALID_SWIFT": "SWIFT / BIC code must be 8 or 11 characters.",
       "DEADLINE_REQUIRED": "Payment deadline is required.",
       "PAID_ON_REQUIRED": "Payment date is required.",
-      "TICKETS_REQUIRED": "At least one ticket or receipt is required."
+      "TICKETS_REQUIRED": "At least one ticket or document is required."
     },
     "VIEW_DETAILS": "View details",
     "PAYOUTS": {

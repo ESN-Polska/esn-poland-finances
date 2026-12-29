@@ -559,8 +559,8 @@
         "IMAGE_DECODE_FAILED": "nie udało się przetworzyć obrazu"
       }
     },
-    "ADD_TICKET_FILE": "Dodaj bilety / karty pokładowe",
-    "UPLOAD_TICKETS": "Załącz pliki biletów lub kart pokładowych",
+    "ADD_TICKET_FILE": "Dodaj bilety / dokumenty",
+    "UPLOAD_TICKETS": "Załącz bilety lub inne dokumenty podróży",
     "SUBMITTER_PROFILE": "Profil wnioskodawcy",
     "PAYOUT_BANK_ACCOUNT": "Rachunek bankowy do wypłaty",
     "PLN_PAYOUT_ACCOUNT": "Konto bankowe do wypłaty PLN",
@@ -592,6 +592,7 @@
       "IN_REVIEW": "Weryfikacja rozpoczęta",
       "INITIAL_SUBMISSION": "Złożenie wniosku",
       "SUBMITTED_BY_APPLICANT": "Złożono przez wnioskodawcę",
+      "RESUBMITTED_AFTER_CORRECTIONS": "Ponownie przesłano po poprawkach",
       "DRAFT_CREATED": "Utworzono wersję roboczą",
       "DRAFT_SAVED": "Zapisano wersję roboczą",
       "REQUEST_APPROVED": "Wniosek zatwierdzony",
@@ -735,7 +736,7 @@
       "REQUESTED_AMOUNT_PLN": "Wnioskowana kwota (PLN)",
       "ADVANCE_ATTACHMENTS": "Załączniki (opcjonalnie)",
       "DELEGATION_TEMPLATE_FILE": "Uzupełniony druk rozliczenia delegacji (XLSX)",
-      "TICKETS_FILES": "Bilety i rachunki z podróży",
+      "TICKETS_FILES": "Bilety i załączniki podróży",
       "TOTAL_DELEGATION_AMOUNT": "Łączna kwota rozliczenia delegacji",
       "ACCOUNT_HOLDER_NAME": "Imię i nazwisko właściciela rachunku",
       "ACCOUNT_HOLDER_ADDRESS": "Adres właściciela rachunku",
@@ -795,7 +796,7 @@
       "INVALID_SWIFT": "Kod SWIFT / BIC musi mieć 8 lub 11 znaków.",
       "DEADLINE_REQUIRED": "Termin płatności jest wymagany.",
       "PAID_ON_REQUIRED": "Data opłacenia jest wymagana.",
-      "TICKETS_REQUIRED": "Wymagane jest załączenie przynajmniej jednego biletu lub rachunku."
+      "TICKETS_REQUIRED": "Wymagane jest załączenie przynajmniej jednego biletu lub dokumentu."
     },
     "VIEW_DETAILS": "Szczegóły wniosku",
     "PAYOUTS": {

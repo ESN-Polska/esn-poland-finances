@@ -16,6 +16,8 @@ const KNOWN_PHRASE_TO_KEY: { [phraseLower: string]: string } = {
   'submitted by applicant': 'REQUESTS.HISTORY_COMMENTS.SUBMITTED_BY_APPLICANT',
   'złożono przez wnioskodawcę': 'REQUESTS.HISTORY_COMMENTS.SUBMITTED_BY_APPLICANT',
   'wniosek złożony przez wnioskodawcę': 'REQUESTS.HISTORY_COMMENTS.SUBMITTED_BY_APPLICANT',
+  'resubmitted after corrections': 'REQUESTS.HISTORY_COMMENTS.RESUBMITTED_AFTER_CORRECTIONS',
+  'ponownie przesłano po poprawkach': 'REQUESTS.HISTORY_COMMENTS.RESUBMITTED_AFTER_CORRECTIONS',
 
   // Drafts
   'draft created': 'REQUESTS.HISTORY_COMMENTS.DRAFT_CREATED',
