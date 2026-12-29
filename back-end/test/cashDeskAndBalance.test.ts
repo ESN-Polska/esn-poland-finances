@@ -824,7 +824,8 @@ test('Cash Desk generators (KP/KW, RK, Protocol 31.12) & ZIP plan adhere to styl
     isEn: false
   });
   assert.match(rkHtml, /Raport Kasowy RK nr 6\/2026/);
-  assert.doesNotMatch(rkHtml, /Kasjer:|Pogotowie|·|\.{5,}/);
+  assert.match(rkHtml, />Powiązanie<\/th>/);
+  assert.doesNotMatch(rkHtml, /Kasjer:|Pogotowie|·|\.{5,}|Rodzaj kosztu/);
 
   const { buffer: rkXlsx } = await generateCashReportXlsxBuffer({
     year: 2026,
@@ -838,6 +839,7 @@ test('Cash Desk generators (KP/KW, RK, Protocol 31.12) & ZIP plan adhere to styl
   const rkWb = new ExcelJS.Workbook();
   await rkWb.xlsx.load(Buffer.from(rkXlsx) as any);
   assert.equal(rkWb.worksheets.length, 1);
+  assert.equal(rkWb.worksheets[0].getRow(3).getCell(5).value, 'Powiązanie');
 
   const protoHtml = buildCashCountProtocolPdfHtml({
     year: 2026,

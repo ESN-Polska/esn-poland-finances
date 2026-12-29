@@ -796,7 +796,7 @@ export function buildCashReportPdfHtml(params: CashReportExportParams): string {
         <th style="text-align: left;">${isEn ? 'Doc date' : 'Data dok.'}</th>
         <th style="text-align: left;">${isEn ? 'Doc No.' : 'Nr dokumentu'}</th>
         <th style="text-align: left;">${isEn ? 'Description' : 'Opis'}</th>
-        <th style="text-align: left;">${isEn ? 'Cost category' : 'Rodzaj kosztu'}</th>
+        <th style="text-align: left;">${isEn ? 'Linked' : 'Powiązanie'}</th>
         <th style="text-align: right;">${isEn ? 'Receipt' : 'Przychód'}</th>
         <th style="text-align: right;">${isEn ? 'Payout' : 'Rozchód'}</th>
         <th style="text-align: right;">${isEn ? 'Cash balance' : 'Stan kasy'}</th>
@@ -931,8 +931,8 @@ export async function generateCashReportXlsxBuffer(
   ws.mergeCells('A2:H2');
 
   const headers = isEn
-    ? ['No.', 'Doc date', 'Doc No.', 'Description', 'Cost category', 'Receipt', 'Payout', 'Cash balance']
-    : ['Lp.', 'Data dok.', 'Nr dokumentu', 'Opis', 'Rodzaj kosztu', 'Przychód', 'Rozchód', 'Stan kasy'];
+    ? ['No.', 'Doc date', 'Doc No.', 'Description', 'Linked', 'Receipt', 'Payout', 'Cash balance']
+    : ['Lp.', 'Data dok.', 'Nr dokumentu', 'Opis', 'Powiązanie', 'Przychód', 'Rozchód', 'Stan kasy'];
   const headerRow = ws.getRow(3);
   headers.forEach((h, i) => {
     headerRow.getCell(i + 1).value = h;

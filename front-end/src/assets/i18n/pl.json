@@ -1874,7 +1874,7 @@
       "RK_PREVIEW_TITLE": "Pozycje raportu kasowego ({{count}})",
       "RK_COL_DOC_DATE": "Data dok.",
       "RK_COL_DOC_NUMBER": "Nr dokumentu",
-      "RK_COL_COST_CATEGORY": "Rodzaj kosztu",
+      "RK_COL_COST_CATEGORY": "Powiązanie",
       "RK_COL_INFLOW": "Przychód",
       "RK_COL_OUTFLOW": "Rozchód",
       "RK_COL_BALANCE": "Stan kasy",
